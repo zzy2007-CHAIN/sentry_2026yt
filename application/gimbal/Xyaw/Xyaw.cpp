@@ -1,67 +1,47 @@
-//
-// Created by LENOVO on 2026/11/1.
-//
 #include "Xyaw.h"
-#include "fdcan.h"
+#include "i6x_control.hpp"
 
-#include <cmath>
-#include <limits>
+extern "C" {
+    volatile float xyaw_motor_angle_debug = 0.0f;    // 原始单圈编码器角度，rad
+    volatile float xyaw_relative_angle_debug = 0.0f; // 相对机械零位的连续角度，rad
+}
 
-/**
- * @brief 获取单例
- * @details 使用函数内静态变量实现线程安全的延迟初始化，
- *          保证整个程序中只有一台小 yaw 电机实例。
- * @return Xyaw& 全局唯一实例
- */
+namespace
+{
+    constexpr float XYAW_CONTROL_PERIOD = 0.001f;       // 控制周期，秒
+    constexpr float XYAW_SPEED_FF_GAIN = 0.2f;          // 前馈放大系数，调试起点
+    constexpr float XYAW_MAX_SPEED_FEEDFORWARD = 5.0f;   // 前馈限幅，rad/s
+}
+
 Xyaw& Xyaw::Instance()
 {
     static Xyaw instance;
     return instance;
 }
 
-/**
- * @brief 初始化小 yaw 电机
- * @details 向 DMMotorManager 注册 DM4310，配置：
- *          - 角度/速度双环（当前 PID 增益为 0，实际输出仅由前馈决定）；
- *          - 反馈源使用 OTHER_FEED，数据来自本类维护的数据结构；
- *          - MIT 力矩模式，Kp/Kd 置 0，避免驱动器内部再叠加位置闭环。
- * @note CAN ID 未填写（为 0）时不注册电机，保持未初始化状态。
- */
 void Xyaw::Init()
 {
     if (initialized)
         return;
 
     auto& manager = Motor::DM4310MotorManager::Instance();
+    Motor::MotorInitConfig xyaw_conf{};
 
-    Motor::MotorInitConfig yaw_conf{};
+    xyaw_conf.motor_type = Motor::MotorType::DMJ4310;
 
-    yaw_conf.motor_type = Motor::MotorType::DMJ4310;
-
-    yaw_conf.controller_setting = {
-        .outer_loop_type = Motor::LoopType::ANGLE_LOOP,
-        .close_loop_type_mask =
-            static_cast<uint8_t>(Motor::LoopType::ANGLE_LOOP) |
-            static_cast<uint8_t>(Motor::LoopType::SPEED_LOOP),
-
+    xyaw_conf.controller_setting = {
+        .outer_loop_type = Motor::LoopType::OPEN_LOOP,
+        .close_loop_type_mask = 0,
         .feedforward_mask = Motor::FeedforwardType::NONE,
         .motor_reverse_flag = Motor::Direction::NORMAL,
-
-        // 角度、速度反馈已统一到机构正方向；
-        // PID 输出再转换回电机力矩方向。
-        .feedback_reverse_flag =
-            yaw_direction > 0.0f
-                ? Motor::Direction::NORMAL
-                : Motor::Direction::REVERSE,
-
-        // OTHER_FEED 的数据仍然来自电机编码器。
-        .angle_feedback_source = Motor::FeedbackSource::OTHER_FEED,
-        .speed_feedback_source = Motor::FeedbackSource::OTHER_FEED,
+        .feedback_reverse_flag = Motor::Direction::NORMAL,
+        .angle_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
+        .speed_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
     };
 
     // 角度环：输出目标速度。运行时不支持修改 max_out，
     // 因此增益全部置 0，仅保留结构，速度限幅由本类自己完成。
-    yaw_conf.angle_pid_config = {
+    xyaw_conf.angle_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
@@ -69,46 +49,49 @@ void Xyaw::Init()
     };
 
     // 速度环：输出目标力矩，量程即 MIT 协议力矩上限。
-    yaw_conf.speed_pid_config = {
+    xyaw_conf.speed_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
         .max_out = 0,
     };
 
-    yaw_conf.current_pid_config = {};
+    xyaw_conf.current_pid_config = {};
 
-    // 反馈源指向本类缓存的相对角度与实际速度，
-    // 两者已在 UpdateMeasure() 中做过方向归一。
-    yaw_conf.other_angle_feedback_ptr = &data.relative_angle;
-    yaw_conf.other_speed_feedback_ptr = &data.real_speed;
+    // // 反馈源指向本类缓存的相对角度与实际速度，
+    // // 两者已在 UpdateMeasure() 中做过方向归一。
+    // yaw_conf.other_angle_feedback_ptr = &data.relative_angle;
+    // yaw_conf.other_speed_feedback_ptr = &data.real_speed;
+    // // 将计算出的角速度前馈接入 MCU 双环控制。
+    // yaw_conf.speed_feedforward_ptr = &Xyaw_target_speed_feedforward;
 
-    yaw_conf.can_config = {
-        .can_handle = &hfdcan1,   // 按实际接线修改
-        .tx_id = 0x05,        // 按实际接线修改
+    xyaw_conf.can_config = {
+        .can_handle = &hfdcan2,   // 按实际接线修改
+        .tx_id = 0x02,        // 按实际接线修改
         .rx_id = 0x06,        // 按实际接线修改
         .callback = nullptr,
         .owner_id = nullptr,
     };
 
-    yaw_conf.mit_mode_enabled = true;
+    xyaw_conf.mit_mode_enabled = true;
 
-    yaw_conf.dm_params = {
+    xyaw_conf.dm_params = {
         .pos_set = 0.0f,
         .vel_set = 0.0f,
         .tor_set = 0.0f,
-        .kp_set  = 0.0f,
-        .kd_set  = 0.0f,
+        .kp_set = XYaw_MIT_Kp,
+        .kd_set = XYaw_MIT_Kd,
         .mode = Motor::DMControlMode::POSITION_SPEED,
+
     };
 
-    motor = manager.Init(yaw_conf);
+    motor = manager.Init(xyaw_conf);
     if (motor == nullptr)
         return;
 
     // 力矩模式下 Kp/Kd/速度上限均置 0，控制量只来自力矩前馈。
-    motor->SetControlMode(Motor::DMControlMode::TORQUE_ONLY);
-    motor->SetMITGains(0.0f, 0.0f);
+    motor->SetControlMode(Motor::DMControlMode::POSITION_SPEED);
+    motor->SetMITGains(XYaw_MIT_Kp, XYaw_MIT_Kd);
     motor->SetVelocityLimit(0.0f);
     motor->SetTorqueFeedforward(0.0f);
     motor->SetRef(0.0f);
@@ -118,11 +101,61 @@ void Xyaw::Init()
     output_allowed = false;
     target_valid = false;
 
-    // 发送进入电机控制模式命令，但暂不允许输出。
-    // 先使能再立即关闭，避免上电阶段驱动器仍停留在初始模式。
-    motor->SetEnable(true);
+    // Xyaw 内部默认机械限位
+    min_angle = XYAW_MIN_ANGLE;
+    max_angle = XYAW_MAX_ANGLE;
+    limit_margin = XYAW_LIMIT_MARGIN;
+    limits_configured = true;
+    // Xyaw 内部默认目标速度上限
+    max_speed = XYAW_DEFAULT_MAX_SPEED;
+
+    limit_state = Xyaw_4310::LimitState::NONE;
+
+    // 初始化时先发送 FD，让驱动器退出使能状态。
+    // 这里的 Reset() 封装的是电机 FD 命令，不是复位 MCU，
+    // 也不会设置编码器零点。
+    motor->Reset();
+    // 清除主控本地输出状态
     motor->SetEnable(false);
+    // 发送零增益、零力矩 MIT 帧，覆盖可能残留的控制参数
+    motor->ControlTick();
+    motor->Transmit();
 }
+
+float Xyaw::UpdateI6xRemote(float vrb, bool run, float dt)
+{
+    auto& state = I6xControl::GetState();
+
+    if (!run)
+    {
+        state.vrb_home = false;
+        state.vrb_active = false;
+        state.previous_vrb = vrb;
+        return 0.0f;
+    }
+
+    if (vrb < -0.9f)
+    {
+        state.vrb_home = true;
+        state.vrb_active = false;
+    }
+    else if (state.vrb_home && !state.vrb_active &&
+             (std::fabs(vrb) < 0.08f ||
+              (state.previous_vrb < 0.0f && vrb >= 0.0f)))
+    {
+        state.vrb_active = true;
+    }
+
+    state.previous_vrb = vrb;
+
+    const float speed =
+        state.vrb_active && std::fabs(vrb) > 0.08f
+            ? I6xControl::kXyawSign * vrb * I6xControl::kXyawSpeed
+            : 0.0f;
+
+    return speed * dt;
+}
+
 
 /**
  * @brief 固定周期调用入口
@@ -155,14 +188,14 @@ void Xyaw::Update()
     if (!initialized || motor == nullptr)
         return;
 
-    UpdateMeasure();
+    XYaw_UpdateMeasure();
     UpdateLimitState();
-    SafetyCheck();
+    XYaw_SafetyCheck();
 
     if (!output_allowed)
         return;
 
-    YawMotionPlan();
+    XYawMotionPlan();
 }
 
 /**
@@ -175,7 +208,7 @@ void Xyaw::Update()
  * @note 离线、反馈含非法值时，主动作废零位与目标，
  *       要求恢复后重新确认机械零位，避免用错误基准继续控制。
  */
-void Xyaw::UpdateMeasure()
+void Xyaw::XYaw_UpdateMeasure()
 {
     if (!IsOnline())
     {
@@ -210,7 +243,8 @@ void Xyaw::UpdateMeasure()
             (XYaw_MIT_Position_Max - XYaw_MIT_Position_Min);
 
     data.motor_angle = measure.position;
-    data.real_speed = yaw_direction * measure.velocity;
+    xyaw_motor_angle_debug = measure.position;
+    data.real_speed = Xyaw_direction * measure.velocity;
     data.mos_temperature = measure.mos_temperature;
     data.rotor_temperature = measure.rotor_temperature;
 
@@ -218,9 +252,10 @@ void Xyaw::UpdateMeasure()
     if (zero_position_valid)
     {
         data.relative_angle =
-            yaw_direction *
+            Xyaw_direction *
             (motor_total_angle - zero_motor_total_angle);
     }
+    xyaw_relative_angle_debug = data.relative_angle;
 }
 
 /**
@@ -232,40 +267,76 @@ void Xyaw::UpdateMeasure()
  *            会按 yaw_direction 换算到电机坐标系。
  * @note 本函数仅在 output_allowed 有效时调用。
  */
-void Xyaw::YawMotionPlan()
+// void Xyaw::XYawMotionPlan()
+// {
+//     target_angle = LimitTarget(target_angle);
+//
+//     if (!Xyaw_target_speed_ff_initialized)
+//     {
+//         // 首次运行只建立历史目标，不制造速度突变。
+//         Xyaw_previous_target_angle = target_angle;
+//         Xyaw_target_speed_feedforward = 0.0f;
+//         Xyaw_target_speed_ff_initialized = true;
+//     }
+//     else
+//     {
+//         float target_angle_speed =
+//     (target_angle - Xyaw_previous_target_angle) /
+//     XYAW_CONTROL_PERIOD;
+//
+//         Xyaw_target_speed_feedforward = Constrain(
+//             XYAW_SPEED_FF_GAIN * target_angle_speed,
+//             -XYAW_MAX_SPEED_FEEDFORWARD,
+//              XYAW_MAX_SPEED_FEEDFORWARD);
+//
+//         // 到达最小限位时，禁止继续向负方向输出速度前馈
+//         if (limit_state == Xyaw_4310::LimitState::MIN_LIMIT &&
+//             Xyaw_target_speed_feedforward < 0.0f)
+//         {
+//             Xyaw_target_speed_feedforward = 0.0f;
+//         }
+//
+//         // 到达最大限位时，禁止继续向正方向输出速度前馈
+//         if (limit_state == Xyaw_4310::LimitState::MAX_LIMIT &&
+//             Xyaw_target_speed_feedforward > 0.0f)
+//         {
+//             Xyaw_target_speed_feedforward = 0.0f;
+//         }
+//
+//         Xyaw_previous_target_angle = target_angle;
+//     }
+//
+//     // 角度 PID 仍使用原目标；
+//     // 驱动器通过 speed_feedforward_ptr 叠加速度前馈。
+//     motor->SetRef(target_angle);
+// }
+
+void Xyaw::XYawMotionPlan()
 {
-    // 目标先限幅，避免上层给出越界目标后继续累积。
     target_angle = LimitTarget(target_angle);
 
-    const float error = target_angle - data.relative_angle;
+    // 软件相对角度 → 电机原始位置坐标。
+    // 使用同一次反馈更新得到的原始角度、相对角度。
+    const float motor_target =
+        data.motor_angle +
+        Xyaw_direction * (target_angle - data.relative_angle);
 
-    // 当前驱动没有运行时修改角度 PID max_out 的接口。
-    //
-    // 此处角度环为纯 P：
-    //     目标速度 = ANGLE_KP * 角度误差
-    //
-    // 限制送入角度环的误差，使目标速度不超过 max_speed。
-    // 后续若增加角度环 I/D，需要同步调整这一限速方案。
-
-    // 此参考值与编码器相对角度反馈使用同一坐标系。
-    motor->SetRef(data.relative_angle);
-
-    float torque = torque_feedforward;
-
-    // 到有效限位时，取消继续向外的额外力矩前馈。
-    if (limit_state == Xyaw_4310::LimitState::MIN_LIMIT &&
-        torque < 0.0f)
+    // 超出 MIT 位置协议范围时停止，避免被底层截断。
+    if (!std::isfinite(motor_target) ||
+        motor_target < XYaw_MIT_Position_Min ||
+        motor_target > XYaw_MIT_Position_Max)
     {
-        torque = 0.0f;
-    }
-    else if (limit_state == Xyaw_4310::LimitState::MAX_LIMIT &&
-             torque > 0.0f)
-    {
-        torque = 0.0f;
+        SetEnable(false);
+        return;
     }
 
-    // 机构正方向 -> 电机力矩方向。
-    motor->SetTorqueFeedforward(yaw_direction * torque);
+    motor->SetMITGains(XYaw_MIT_Kp, XYaw_MIT_Kd);
+
+    // 固定角度测试：目标速度和前馈力矩均为 0。
+    motor->SetVelocityLimit(0.0f);
+    motor->SetTorqueFeedforward(0.0f);
+
+    motor->SetPositionRef(motor_target);
 }
 
 /**
@@ -278,30 +349,17 @@ void Xyaw::YawMotionPlan()
  *          - 实际角度未越过机械外侧边界（不含余量的原始边界）。
  *          一旦越过边界，立即撤销上层请求，避免边界附近反复通断。
  */
-void Xyaw::SafetyCheck()
+void Xyaw::XYaw_SafetyCheck()
 {
     bool allowed =
-        enable_requested &&
-        IsReady() &&
-        GetMotorState() < 0x08U &&
-        data.mos_temperature < mos_max_temperature &&
-        data.rotor_temperature < rotor_max_temperature;
-
-    // 有效目标限制在带 margin 的范围内；
-    // 实际角度达到配置的外侧边界时停止输出。
-    if (allowed &&
-        (data.relative_angle <= min_angle ||
-         data.relative_angle >= max_angle))
-    {
-        allowed = false;
-
-        // 撤销请求，避免边界附近自动反复恢复输出。
-        enable_requested = false;
-    }
+       enable_requested &&
+       IsReady() &&
+       GetMotorState() < 0x08U &&
+       data.mos_temperature < XYaw_Mos_Max_Temperature &&
+       data.rotor_temperature < XYaw_Rotor_Max_Temperature;
 
     if (allowed && !target_valid)
     {
-        // 首次使能或保护恢复后，从当前位置建立目标。
         ResetTargetToCurrent();
         allowed = target_valid;
     }
@@ -314,6 +372,8 @@ void Xyaw::SafetyCheck()
         // 并关闭驱动器使能，确保机构不会残留力矩。
         target_valid = false;
         target_speed = 0.0f;
+        Xyaw_target_speed_feedforward = 0.0f;
+        Xyaw_target_speed_ff_initialized = false;
 
         motor->SetTorqueFeedforward(0.0f);
         motor->SetEnable(false);
@@ -340,6 +400,8 @@ void Xyaw::SetEnable(bool enable)
         target_valid = false;
         target_speed = 0.0f;
         torque_feedforward = 0.0f;
+        Xyaw_target_speed_feedforward = 0.0f;
+        Xyaw_target_speed_ff_initialized = false;
 
         if (motor != nullptr)
         {
@@ -443,6 +505,8 @@ void Xyaw::ResetTargetToCurrent()
     target_angle = LimitTarget(data.relative_angle);
     target_speed = 0.0f;
     target_valid = true;
+    Xyaw_target_speed_feedforward = 0.0f;
+    Xyaw_target_speed_ff_initialized = false;
 }
 
 /**
@@ -458,7 +522,7 @@ bool Xyaw::SetCurrentAsZero()
     if (enable_requested || output_allowed || !IsOnline())
         return false;
 
-    UpdateMeasure();
+    XYaw_UpdateMeasure();
 
     const float motor_total_angle = GetMotorTotalAngle();
     if (!std::isfinite(motor_total_angle))
@@ -472,6 +536,8 @@ bool Xyaw::SetCurrentAsZero()
     target_speed = 0.0f;
     torque_feedforward = 0.0f;
     target_valid = false;
+    Xyaw_target_speed_feedforward = 0.0f;
+    Xyaw_target_speed_ff_initialized = false;
 
     motor->SetRef(0.0f);
     motor->SetTorqueFeedforward(0.0f);
@@ -620,6 +686,7 @@ float Xyaw::LimitTarget(float angle) const
  * @details 由单圈位置加上圈数乘以协议位置跨度得到；
  *          读取时进入短临界区，保证 position 与 total_round 来自同一帧。
  */
+
 float Xyaw::GetMotorTotalAngle() const
 {
     if (!IsOnline())
@@ -630,6 +697,10 @@ float Xyaw::GetMotorTotalAngle() const
     const Motor::DM4310Measure measure = motor->GetMeasure();
     __set_PRIMASK(irq_state);
 
+    if (!std::isfinite(measure.position))
+    {
+        return std::numeric_limits<float>::quiet_NaN();
+    }
     return measure.position +
            static_cast<float>(measure.total_round) *
                (XYaw_MIT_Position_Max - XYaw_MIT_Position_Min);

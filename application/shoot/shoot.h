@@ -3,11 +3,13 @@
  * @brief 双 M3508 摩擦轮控制器
  * @details 编码器速度反馈，MCU 速度闭环。
  */
-
 #ifndef SENTRY_YT2026_SHOOT_H
 #define SENTRY_YT2026_SHOOT_H
 
 #include "DJI.h"
+#include "fdcan.h"
+#include "i6xconfig.hpp"
+#include <cmath>
 #include <cstdint>
 
 namespace Shoot_3508
@@ -74,6 +76,11 @@ public:
         return data;
     }
 
+    void UpdateI6xRemote(
+    const FSi6XConfig::Output& rc,
+    bool run,
+    float dt);
+
 private:
     Shoot() = default;
     Shoot(const Shoot&) = delete;
@@ -109,5 +116,7 @@ private:
     /** 电机温度保护阈值，℃，按实际需求调整 */
     static constexpr float MAX_TEMPERATURE = 80.0f;
 };
+
+void ShootI6xRemoteTaskStep();
 
 #endif // SENTRY_YT2026_SHOOT_H

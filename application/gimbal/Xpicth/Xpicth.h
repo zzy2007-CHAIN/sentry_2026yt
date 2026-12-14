@@ -4,23 +4,25 @@
 #ifndef SENTRY_YT2026_XPICTH_H
 #define SENTRY_YT2026_XPICTH_H
 
-#include "DM4340.h"
+#include "DM4310.h"
 #include "fdcan.h"
 #include <cmath>
 
 
 /**
  * @file Xpicth.h
- * @brief DM4340 pitch 轴控制类
+ * @brief DM4310 pitch 轴控制类
  * @details 角度环使用外部陀螺仪 pitch 反馈，
  *          速度环使用电机编码器反馈，通过 MIT 力矩模式驱动。
  */
 
 
-namespace Xpicth_4340
+namespace Xpicth_4310
 {
     struct XpicthData
     {
+        float Xpicth_motor_angle = 0.0f;
+        float Xpicth_motor_total_angle = 0.0f;
         float Xpicth_imu_pitch = 0.0f;          ///< 陀螺仪 pitch 角度，单位 rad
         float Xpicth_imu_pitch_speed = 0.0f;    ///< 陀螺仪 pitch 角速度，单位 rad/s
         float Xpicth_relative_angle = 0.0f;     ///< 相对软件零位角度，单位 rad
@@ -57,7 +59,7 @@ public:
  * @param pitch_rad 陀螺仪 pitch 角度，单位 rad
  * @param speed_rad_s 陀螺仪 pitch 角速度，单位 rad/s
  */
-    void SetImuPitch(float pitch_rad,float speed_rad_s);
+    // void SetImuPitch(float pitch_rad,float speed_rad_s);
 
     void SetEnable(bool enable);
 
@@ -69,7 +71,7 @@ public:
     void SetTargetAngle(float angle);
     bool SetCurrentAsZero();
 
-    const Xpicth_4340::XpicthData& GetData() const
+    const Xpicth_4310::XpicthData& GetData() const
     {
         return data;
     }
@@ -107,8 +109,8 @@ private:
     static float Constrain(float value, float min, float max);
 
 private:
-    Motor::DM4340Motor* motor = nullptr;
-    Xpicth_4340::XpicthData data{};
+    Motor::DM4310Motor* motor = nullptr;
+    Xpicth_4310::XpicthData data{};
 
     bool initialized = false;
     bool robot_control_initialized = false;
@@ -126,13 +128,18 @@ private:
     float zero_imu_pitch = 0.0f;
     float target_angle = 0.0f;
 
-    // +1 表示 IMU 正方向对应机构抬升方向，反向安装时设为 -1。
-    float pitch_direction = 1.0f;
+    float zero_motor_total_angle = 0.0f;
 
-    float Xpicth_mos_max_temperature = 90.0f;
-    float Xpicth_rotor_max_temperature = 110.0f;
+    /** @name DM4310 MIT 参数 */
+    /** @{ */
+    float XPITCH_MIT_Kp = 6.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float XPITCH_MIT_Kd = 0.5f;              ///< MIT 速度增益，范围 [0, 5]
+    float XPITCH_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
+    float XPITCH_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
+    float XPITCH_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度
+    /** @} */
 
-    /** DM4340 参数，必须与驱动器配置一致 */
+    /** DM4310 参数，必须与驱动器配置一致 */
     static constexpr float XPITCH_P_MAX = 12.5f;
     //速度环输出限幅
     static constexpr float XPITCH_V_MAX = 10.0f;
@@ -143,8 +150,8 @@ private:
     static constexpr float XPITCH_FEEDBACK_PERIOD = 0.0f;
 
     // 目标角相对软件零位：最低位置 0 rad，最高位置 90°。
-    static constexpr float XPITCH_MIN_ANGLE = 0.0f;
-    static constexpr float XPITCH_MAX_ANGLE = 1.57079632679f;
+    static constexpr float XPITCH_MIN_ANGLE = -3.14159265358f;
+    static constexpr float XPITCH_MAX_ANGLE = 3.14159265358f;
 
 };
 

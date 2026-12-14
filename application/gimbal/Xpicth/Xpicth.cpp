@@ -12,93 +12,68 @@ void Xpicth::Init()
     if (initialized)
         return;
 
-    auto& manager = Motor::DM4340MotorManager::Instance();
+    auto& manager = Motor::DM4310MotorManager::Instance();
 
-    Motor::MotorInitConfig pitch_conf{};
+    Motor::MotorInitConfig xpitch_conf{};
 
-    // 当前 MotorType 枚举没有 DM4340 项，实际由 DM4340MotorManager 注册。
-    pitch_conf.motor_type = Motor::MotorType::NONE;
 
-    pitch_conf.controller_setting = {
-        .outer_loop_type = Motor::LoopType::ANGLE_LOOP,
+    xpitch_conf.motor_type = Motor::MotorType::DMJ4310;
 
-        .close_loop_type_mask =
-            static_cast<uint8_t>(Motor::LoopType::ANGLE_LOOP) |
-            static_cast<uint8_t>(Motor::LoopType::SPEED_LOOP),
-
+    xpitch_conf.controller_setting = {
+        .outer_loop_type = Motor::LoopType::OPEN_LOOP,
+        .close_loop_type_mask = 0,
         .feedforward_mask = Motor::FeedforwardType::NONE,
         .motor_reverse_flag = Motor::Direction::NORMAL,
-
-        // 反馈已转换到 pitch 机构正方向，输出力矩按方向转换。
-        .feedback_reverse_flag =
-            pitch_direction > 0.0f
-                ? Motor::Direction::NORMAL
-                : Motor::Direction::REVERSE,
-
-        // 角度来自外部陀螺仪，速度来自电机编码器。
-        .angle_feedback_source = Motor::FeedbackSource::GYRO_FEED,
-        .speed_feedback_source = Motor::FeedbackSource::GYRO_FEED,
+        .feedback_reverse_flag = Motor::Direction::NORMAL,
+        .angle_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
+        .speed_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
     };
 
-    pitch_conf.angle_pid_config = {
+    xpitch_conf.angle_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
         .max_out = XPITCH_V_MAX,
     };
 
-    pitch_conf.speed_pid_config = {
+    xpitch_conf.speed_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
         .max_out = XPITCH_T_MAX,
     };
 
-    pitch_conf.current_pid_config = {};
+    xpitch_conf.current_pid_config = {};
 
-    pitch_conf.gyro_angle_feedback_ptr =
-        &data.Xpicth_relative_angle;
-
-    pitch_conf.gyro_speed_feedback_ptr =
-        &data.Xpicth_real_speed;
-
-    pitch_conf.can_config = {
+    xpitch_conf.can_config = {
         .mode = bsp::FdcanMode::Classic_mod,
-        .can_handle = &hfdcan1,
-        .tx_id = 0x07,
+        .can_handle = &hfdcan2,
+        .tx_id = 0x04,
         .rx_id = 0x08,
         .callback = nullptr,
         .owner_id = nullptr,
     };
 
-    pitch_conf.mit_mode_enabled = true;
+    xpitch_conf.mit_mode_enabled = true;
 
-    // MCU 执行角度环和速度环，MIT 报文发送计算所得力矩。
-    pitch_conf.dm_params = {
+    xpitch_conf.dm_params = {
         .pos_set = 0.0f,
         .vel_set = 0.0f,
         .tor_set = 0.0f,
-        .kp_set = 0.0f,
-        .kd_set = 0.0f,
-        .mode = Motor::DMControlMode::TORQUE_ONLY,
+        .kp_set = XPITCH_MIT_Kp,
+        .kd_set = XPITCH_MIT_Kd,
+        .mode = Motor::DMControlMode::POSITION_SPEED,
     };
 
-    const Motor::DM4340Range pitch_range = {
-        .p_max = XPITCH_P_MAX,
-        .v_max = XPITCH_V_MAX,
-        .t_max = XPITCH_T_MAX,
-        .feedback_period = XPITCH_FEEDBACK_PERIOD,
-    };
-
-    motor = manager.Init(pitch_conf, pitch_range);
+    motor = manager.Init(xpitch_conf);
     if (motor == nullptr)
         return;
 
-    motor->SetControlMode(Motor::DMControlMode::TORQUE_ONLY);
-    motor->SetMITGains(0.0f, 0.0f);
-    motor->SetVelocityRef(0.0f);
+    motor->SetControlMode(Motor::DMControlMode::POSITION_SPEED);
+    motor->SetMITGains(XPITCH_MIT_Kp, XPITCH_MIT_Kd);
+    motor->SetVelocityLimit(0.0f);
     motor->SetTorqueFeedforward(0.0f);
-    motor->SetRef(0.0f);
+    motor->SetPositionRef(0.0f);
 
     initialized = true;
     pitch_enabled = false;
@@ -106,8 +81,15 @@ void Xpicth::Init()
     target_valid = false;
 
     // 进入电机模式后关闭本地输出，等待上层使能。
-    motor->SetEnable(true);
+    // 初始化时先发送 FD，让驱动器退出使能状态。
+    // 这里的 Reset() 封装的是电机 FD 命令，不是复位 MCU，
+    // 也不会设置编码器零点。
+    motor->Reset();
+    // 清除主控本地输出状态
     motor->SetEnable(false);
+    // 发送零增益、零力矩 MIT 帧，覆盖可能残留的控制参数
+    motor->ControlTick();
+    motor->Transmit();
 }
 
 /**
@@ -122,49 +104,49 @@ void Xpicth::InitRobotControl()
     robot_control_initialized = initialized;
 }
 
-/**
- * @brief 更新外部陀螺仪 pitch
- */
-void Xpicth::SetImuPitch(float pitch_rad,
-                            float speed_rad_s)
-{
-    if (!std::isfinite(pitch_rad) ||
-        !std::isfinite(speed_rad_s))
-    {
-        imu_pitch_valid = false;
-        imu_pitch_speed_valid = false;
-
-        data.Xpicth_relative_angle =
-            std::numeric_limits<float>::quiet_NaN();
-
-        data.Xpicth_real_speed =
-            std::numeric_limits<float>::quiet_NaN();
-
-        return;
-    }
-
-    imu_pitch = pitch_rad;
-    imu_pitch_speed = speed_rad_s;
-
-    data.Xpicth_imu_pitch =
-        pitch_direction * pitch_rad;
-
-    data.Xpicth_imu_pitch_speed =
-        pitch_direction * speed_rad_s;
-
-    data.Xpicth_real_speed =
-        data.Xpicth_imu_pitch_speed;
-
-    imu_pitch_valid = true;
-    imu_pitch_speed_valid = true;
-
-    if (zero_position_valid)
-    {
-        data.Xpicth_relative_angle =
-            pitch_direction *
-            (imu_pitch - zero_imu_pitch);
-    }
-}
+// /**
+//  * @brief 更新外部陀螺仪 pitch
+//  */
+// void Xpicth::SetImuPitch(float pitch_rad,
+//                             float speed_rad_s)
+// {
+//     if (!std::isfinite(pitch_rad) ||
+//         !std::isfinite(speed_rad_s))
+//     {
+//         imu_pitch_valid = false;
+//         imu_pitch_speed_valid = false;
+//
+//         data.Xpicth_relative_angle =
+//             std::numeric_limits<float>::quiet_NaN();
+//
+//         data.Xpicth_real_speed =
+//             std::numeric_limits<float>::quiet_NaN();
+//
+//         return;
+//     }
+//
+//     imu_pitch = pitch_rad;
+//     imu_pitch_speed = speed_rad_s;
+//
+//     data.Xpicth_imu_pitch =
+//         XPITCH_Direction * pitch_rad;
+//
+//     data.Xpicth_imu_pitch_speed =
+//         XPITCH_Direction * speed_rad_s;
+//
+//     data.Xpicth_real_speed =
+//         data.Xpicth_imu_pitch_speed;
+//
+//     imu_pitch_valid = true;
+//     imu_pitch_speed_valid = true;
+//
+//     if (zero_position_valid)
+//     {
+//         data.Xpicth_relative_angle =
+//             XPITCH_Direction *
+//             (imu_pitch - zero_imu_pitch);
+//     }
+// }
 
 /**
  * @brief 固定周期控制入口
@@ -213,7 +195,7 @@ void Xpicth::UpdateMeasure()
 
     const uint32_t irq_state = __get_PRIMASK();
     __disable_irq();
-    const Motor::DM4340Measure measure = motor->GetMeasure();
+    const Motor::DM4310Measure measure = motor->GetMeasure();
     __set_PRIMASK(irq_state);
 
     if (!std::isfinite(measure.position) ||
@@ -231,18 +213,32 @@ void Xpicth::UpdateMeasure()
     data.Xpicth_mos_temperature = measure.mos_temperature;
     data.Xpicth_rotor_temperature = measure.rotor_temperature;
 
-    if (!imu_pitch_valid)
-    {
-        data.Xpicth_relative_angle =
-            std::numeric_limits<float>::quiet_NaN();
-        return;
-    }
+    const float motor_total_angle =
+    measure.position +
+    static_cast<float>(measure.total_round) * XPITCH_FEEDBACK_PERIOD;
+
+    data.Xpicth_motor_angle = measure.position;
+    data.Xpicth_motor_total_angle = motor_total_angle;
+    data.Xpicth_real_speed = XPITCH_Direction * measure.velocity;
 
     if (zero_position_valid)
     {
         data.Xpicth_relative_angle =
-            pitch_direction * (imu_pitch - zero_imu_pitch);
+            XPITCH_Direction * (motor_total_angle - zero_motor_total_angle);
     }
+
+    // if (!imu_pitch_valid)
+    // {
+    //     data.Xpicth_relative_angle =
+    //         std::numeric_limits<float>::quiet_NaN();
+    //     return;
+    // }
+    //
+    // if (zero_position_valid)
+    // {
+    //     data.Xpicth_relative_angle =
+    //         XPITCH_Direction * (imu_pitch - zero_imu_pitch);
+    // }
 }
 
 /**
@@ -250,8 +246,18 @@ void Xpicth::UpdateMeasure()
  */
 void Xpicth::PitchMotionPlan()
 {
-    target_angle = LimitTarget(target_angle);
-    motor->SetRef(target_angle);
+        target_angle = LimitTarget(target_angle);
+
+        const float motor_target =
+            data.Xpicth_motor_angle +
+            XPITCH_Direction * (target_angle - data.Xpicth_relative_angle);
+
+        motor->SetMITGains(XPITCH_MIT_Kp, XPITCH_MIT_Kd);
+        motor->SetVelocityLimit(0.0f);
+        motor->SetTorqueFeedforward(0.0f);
+        motor->SetPositionRef(motor_target);
+    // target_angle = LimitTarget(target_angle);
+    // motor->SetRef(target_angle);
 }
 
 /**
@@ -262,9 +268,9 @@ void Xpicth::SafetyCheck()
     pitch_enabled =
         enable_requested &&
         IsReady() &&
-        GetMotorState() == 0U &&
-        data.Xpicth_mos_temperature < Xpicth_mos_max_temperature &&
-        data.Xpicth_rotor_temperature < Xpicth_rotor_max_temperature;
+        GetMotorState() < 0x08U &&
+        data.Xpicth_mos_temperature < XPITCH_Mos_Max_Temperature &&
+        data.Xpicth_rotor_temperature < XPITCH_Rotor_Max_Temperature;
 
     if (!pitch_enabled)
     {
@@ -325,29 +331,46 @@ void Xpicth::SetTargetAngle(float angle)
  */
 bool Xpicth::SetCurrentAsZero()
 {
-    if (enable_requested ||
-        pitch_enabled ||
-        !IsOnline() ||
-        !imu_pitch_valid ||
-        !imu_pitch_speed_valid)
+    if (enable_requested || pitch_enabled || !IsOnline() ||
+    !std::isfinite(data.Xpicth_motor_total_angle))
     {
         return false;
     }
 
-    zero_imu_pitch = imu_pitch;
+    zero_motor_total_angle = data.Xpicth_motor_total_angle;
     zero_position_valid = true;
-
     data.Xpicth_relative_angle = 0.0f;
-    data.Xpicth_real_speed = data.Xpicth_imu_pitch_speed;
-
     target_angle = 0.0f;
     target_valid = false;
 
-    motor->SetRef(0.0f);
+    motor->SetPositionRef(data.Xpicth_motor_angle);
+    motor->SetVelocityLimit(0.0f);
     motor->SetTorqueFeedforward(0.0f);
     motor->SetEnable(false);
-
     return true;
+    // if (enable_requested ||
+    //     pitch_enabled ||
+    //     !IsOnline() ||
+    //     !imu_pitch_valid ||
+    //     !imu_pitch_speed_valid)
+    // {
+    //     return false;
+    // }
+    //
+    // zero_imu_pitch = imu_pitch;
+    // zero_position_valid = true;
+    //
+    // data.Xpicth_relative_angle = 0.0f;
+    // data.Xpicth_real_speed = data.Xpicth_imu_pitch_speed;
+    //
+    // target_angle = 0.0f;
+    // target_valid = false;
+    //
+    // motor->SetRef(0.0f);
+    // motor->SetTorqueFeedforward(0.0f);
+    // motor->SetEnable(false);
+    //
+    // return true;
 }
 
 /**
@@ -365,15 +388,25 @@ bool Xpicth::IsOnline() const
  */
 bool Xpicth::IsReady() const
 {
+
     return initialized &&
            IsOnline() &&
-           imu_pitch_valid &&
-           imu_pitch_speed_valid &&
            zero_position_valid &&
+           std::isfinite(data.Xpicth_motor_angle) &&
+           std::isfinite(data.Xpicth_motor_total_angle) &&
            std::isfinite(data.Xpicth_relative_angle) &&
            std::isfinite(data.Xpicth_real_speed) &&
            std::isfinite(data.Xpicth_mos_temperature) &&
            std::isfinite(data.Xpicth_rotor_temperature);
+    // return initialized &&
+    //        IsOnline() &&
+    //        imu_pitch_valid &&
+    //        imu_pitch_speed_valid &&
+    //        zero_position_valid &&
+    //        std::isfinite(data.Xpicth_relative_angle) &&
+    //        std::isfinite(data.Xpicth_real_speed) &&
+    //        std::isfinite(data.Xpicth_mos_temperature) &&
+    //        std::isfinite(data.Xpicth_rotor_temperature);
 }
 
 /**

@@ -61,9 +61,9 @@ osStaticThreadDef_t StartDaemonTaskControlBlock;
 osThreadId StartUITaskHandle;
 uint32_t StartUITaskBuffer[512];
 osStaticThreadDef_t StartUITaskControlBlock;
-uint32_t StartCoomTaskBuffer[256];
-osStaticThreadDef_t StartCoomTaskControlBlock;
-osThreadId StartCoomTaskHandle;
+// uint32_t StartCoomTaskBuffer[256];
+// osStaticThreadDef_t StartCoomTaskControlBlock;
+// osThreadId StartCoomTaskHandle;
 /* USER CODE END Variables */
 osThreadId defaultTaskHandle;
 
@@ -73,7 +73,7 @@ void RobotTask(void const * argument);
 void INS_Task(void const * argument);
 void DaemonTask(void const * argument);
 void UITask(void const * argument);
-void CoomTask(void const * argument);
+// void CoomTask(void const * argument);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void const * argument);
@@ -162,10 +162,9 @@ void MX_FREERTOS_Init(void) {
   /* definition and creation of defaultTask */
   osThreadDef(defaultTask, StartDefaultTask, osPriorityNormal, 0, 128);
   defaultTaskHandle = osThreadCreate(osThread(defaultTask), NULL);
-
   /* USER CODE BEGIN RTOS_THREADS */
-  osThreadStaticDef(StartCoomTask, CoomTask, osPriorityNormal, 0, 256, StartCoomTaskBuffer, &StartCoomTaskControlBlock);
-  StartCoomTaskHandle = osThreadCreate(osThread(StartCoomTask), NULL);
+  // osThreadStaticDef(StartCoomTask, CoomTask, osPriorityNormal, 0, 256, StartCoomTaskBuffer, &StartCoomTaskControlBlock);
+  // StartCoomTaskHandle = osThreadCreate(osThread(StartCoomTask), NULL);
   osThreadStaticDef(Start_INS_Task, INS_Task, osPriorityHigh, 0, 2048, StartINS_TaskBuffer, &StartINS_TaskControlBlock);
   StartINS_TaskHandle = osThreadCreate(osThread(Start_INS_Task), NULL);
   osThreadStaticDef(StartRobotTask, RobotTask, osPriorityNormal, 0, 2048, RobotTaskBuffer, &RobotTaskControlBlock);
@@ -184,18 +183,7 @@ void MX_FREERTOS_Init(void) {
   * @retval None
   */
 /* USER CODE END Header_StartDefaultTask */
-void StartDefaultTask(void const * argument)
-{
-  /* init code for USB_DEVICE */
-  /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop */
-  for(;;)
-  {
-    USB_GPS_Task();
-    osDelay(1);
-  }
-  /* USER CODE END StartDefaultTask */
-}
+
 
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */

@@ -142,6 +142,7 @@ public:
      * @brief 获取 DM4340 驱动器状态码
      */
     uint8_t GetMotorState() const;
+    uint8_t GetDriverState() const;
 
 private:
     Dpicth() = default;
@@ -207,22 +208,23 @@ private:
      */
     float pitch_direction = 1.0f;
 
-    /**
-     * @brief pitch 机械角度范围
-     * @details 相对软件零位，0 rad 对应最低位置，
-     *          PI/2 rad 对应 90° 抬升位置。
-     */
-    float Dpicth_mos_max_temperature = 90.0f;
-    float Dpicth_rotor_max_temperature = 110.0f;
+    /** @name 4340 MIT 参数 */
+    /** @{ */
+    float DPITCH_MIT_Kp = 10.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float DPITCH_MIT_Kd = 0.5f;              ///< MIT 速度增益，范围 [0, 5]
+    float DPITCH_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
+    float DPITCH_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
+    float DPITCH_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度
+    /** @} */
 
     static constexpr float DPITCH_P_MAX = 12.5f;
     static constexpr float DPITCH_V_MAX = 10.0f;
-    static constexpr float DPITCH_T_MAX = 10.0f;
+    static constexpr float DPITCH_T_MAX = 28.0f;
     static constexpr float DPITCH_FEEDBACK_PERIOD = 0.0f;
 
     // pitch 角度范围，单位 rad
-    static constexpr float DPITCH_MIN_ANGLE = 0.0f;
-    static constexpr float DPITCH_MAX_ANGLE = 1.57079632679f;
+    static constexpr float DPITCH_MIN_ANGLE = -1.57079632679f;
+    static constexpr float DPITCH_MAX_ANGLE = 0.0f;
 
 };
 

@@ -2,7 +2,6 @@
 // Created by LENOVO on 2026/10/12.
 //
 #include "task.h"
-#include "DJI.h"
 #include "bsp_dwt.h"
 #include "Daemon.h"
 #include "spi.h"
@@ -12,13 +11,12 @@
 #include "usart.h"
 #include "INS_Task.h"
 #include "BMI088.h"
-#include "DR16.h"
 #include "robot_comm.h"
-#include "robot_angle.h"
 #include "USB_GPS.h"
 #include "Dyaw.h"
-#include "robot_cmd.h"
-#include "Dyaw.h"
+#include "i6x_control.hpp"
+#include "fold.h"
+#include "shoot.h"
 
 extern "C" osMutexId robotControlMutexHandle;
 
@@ -37,7 +35,6 @@ void RobotInit() {
     BSP_PWM_Init();
     // 配置电源输出（保持原来默认关闭的输出状态）
     BSP_Power.Init();
-    DR16_Init(&huart5); // 遥控器的串口
     // 电源的ADC
     ADC_Init(&hadc1, ADC_BUFFER_SIZE); // 128 点 = 64 组 PC4/PA5，ISR 内分通道平均
 
@@ -51,42 +48,24 @@ void RobotInit() {
 {
 #endif
 
-    // void RobotTask(void const *argument)
-    // {
-    //     osDelay(1000);
-    //
-    //     auto& yaw = Dyaw::Instance();
-    //     auto& comm = robot_comm::Instance();
-    //
-    //     yaw.InitRobotControl();
-    //
-    //     uint32_t task_tick = osKernelSysTick();
-    //
-    //     for (;;)
-    //     {
-    //         comm.Update();    // 更新姿态、遥控目标、底盘反馈
-    //         yaw.RunControl(); // 更新云台控制状态并输出力矩
-    //         comm.Send();      // 使用更新后的状态发送底盘命令
-    //
-    //         osDelayUntil(&task_tick, 1);
-    //     }
-    // }
-
     void RobotTask(void const *argument)
     {
-        osDelay(1000);
-
-        auto& yaw = Dyaw::Instance();
-        osMutexWait(robotControlMutexHandle, osWaitForever);
-        yaw.InitRobotControl(); // 上电只使能一次，与通信任务互斥。
-        osMutexRelease(robotControlMutexHandle);
-
+        // static USB_GPS_Send_60_RealTime_s test_frame{};
+        // static uint32_t last_send_tick = 0;
         uint32_t task_tick = osKernelSysTick();
         for (;;)
         {
-            osMutexWait(robotControlMutexHandle, osWaitForever);
-            yaw.RunControl(); // 只更新云台闭环并发送电机力矩。
-            osMutexRelease(robotControlMutexHandle);
+            // const uint32_t now = HAL_GetTick();
+            // if (now - last_send_tick >= 100U) {
+            //     last_send_tick = now;
+            //     test_frame.speed_x = 2.0f;
+            //     USB_GPS_SendRealTime(&test_frame);
+            // }
+            I6xControl::UpdateInput();
+            DyawControlTaskStep();
+            ChassisI6xRemoteTaskStep();
+            FoldI6xRemoteTaskStep();
+            // ShootI6xRemoteTaskStep();
             osDelayUntil(&task_tick, 1);
         }
     }
@@ -100,71 +79,46 @@ void DaemonTask(void const * argument)
     }
 }
 
-void CoomTask(void const *argument)
-{
-    auto& comm = robot_comm::Instance();
+// void CoomTask(void const *argument)
+// {
+//
+//     for (;;)
+//     {
+//
+//         osDelay(5);
+//
+//     }
+// }
 
-    uint32_t task_tick = osKernelSysTick();
+//本板 BMI088 独立解算姿态，发布给 Dyaw 的角度闭环。
+void INS_Task(void const * argument) {
+        __attribute__((section(".AXI_SRAM"))) static modules::InertialSystem ins_sys(
+        { &hspi2, CS2_ACCEL_GPIO_Port, CS2_ACCEL_Pin, CS2_GYRO_GPIO_Port, CS2_GYRO_Pin },
+         sensors::BMI088::EnableCalib | sensors::BMI088::EnableTempCtrl); // 位标志用 | 同时启用，不能用 &
+        /// 1. 初始化 (包含传感器配置、校准和 PID 设置)
+        imu_init_status = ins_sys.init();
+        uint32_t task_tick = osKernelSysTick();
 
-    for (;;)
-    {
-        osMutexWait(robotControlMutexHandle, osWaitForever);
-        // 电机初始化完成后才更新通信，判断与更新放在同一把锁内。
+        for(;;)
+        {
+            // 1. 系统更新 (1000Hz)
+            ins_sys.update();
+            attitude = ins_sys.getAttitude(); // 发布 yaw_rad、有效标志和采样时间；不再发送裸姿态帧。
+            // 2. 绝对延时，保证频率稳定
+            osDelayUntil(&task_tick, 1);
 
-            comm.Update(); // 姿态、遥控目标、底盘反馈。
-            comm.Send();   // 与电机发送互斥，底盘命令内部5ms限频。
-
-        osMutexRelease(robotControlMutexHandle);
-
-        osDelayUntil(&task_tick, 1);
-    }
+        }
 }
-
-// void MotorControlTask(void const * argument)
-// {
-//     for (;;)
-//     {
-//         Motor::DMMotorManager::Instance().ControlAll();
-//         Motor::DMMotorManager::Instance().TransmitAll();
-//         Motor::DJIMotorManager::Instance().ControlAll();
-//         Motor::DJIMotorManager::Instance().TransmitAll();
-//         osDelay(1);
-//     }
-// }
-
-
-// void USBTask(void const * argument)
-// {
-//     for (;;)
-//     {
-//         USB_GPS_Task(); // 在实际启用的机器人任务中解析上位机控制帧
-//         osDelay(1);
-//     }
-// }
-
-// 本板 BMI088 独立解算姿态，发布给 Dyaw 的角度闭环。
-void INS_Task(void const * argument)
+void StartDefaultTask(void const * argument)
 {
-    __attribute__((section(".AXI_SRAM"))) static modules::InertialSystem ins_sys(
-    { &hspi2, CS2_ACCEL_GPIO_Port, CS2_ACCEL_Pin, CS2_GYRO_GPIO_Port, CS2_GYRO_Pin },
-     sensors::BMI088::EnableCalib | sensors::BMI088::EnableTempCtrl); // 位标志用 | 同时启用，不能用 &
-
-    /// 1. 初始化 (包含传感器配置、校准和 PID 设置)
-    imu_init_status = ins_sys.init();
-    uint32_t task_tick = osKernelSysTick();
-
+    /* USER CODE BEGIN StartDefaultTask */
     for(;;)
-    {
-        // 1. 系统更新 (1000Hz)
-        ins_sys.update();
-        attitude = ins_sys.getAttitude(); // 发布 yaw_rad、有效标志和采样时间；不再发送裸姿态帧。
-        // 2. 绝对延时，保证频率稳定
-        osDelayUntil(&task_tick, 1);
-
-    }
+     {
+        // USB_GPS_Task();
+        osDelay(1);
+     }
+        /* USER CODE END StartDefaultTask */
 }
-
-
 
 /**
  * @brief 该任务用于处理一些通用的功能,如状态监测/故障检测/系统保护等,可以根据需要添加更多的功能

@@ -266,7 +266,7 @@ HAL_StatusTypeDef BMI088::init(const Control::PID::Config* temp_pid_cfg) {
     // 调试期间暂停上电零偏校准：不因 ADC 电压或连续 5000 个静止样本要求阻塞初始化。
     // 暂用构造函数中的默认零偏，可能增加 yaw 漂移；温控中的电压及过温检查仍保留。
     // if (flags_ & EnableCalib) {
-    //     const auto status = calibrateGyro();
+    //     const auto status = calibrateGyro(1000);
     //     if (status != HAL_OK) {
     //         heater_ready_ = hardware_ready_ = false;
     //         Heat_Power_Control(0);
@@ -408,6 +408,8 @@ void BMI088::HeatControl()
  */
 void BMI088::update(float dt) {
     data_valid_ = false;
+    waiting_for_sample_ = false;
+    data_valid_ = false;
     if (!hardware_ready_) { Heat_Power_Control(0); return; }
     spi_ok_ = true;
     uint8_t buf[8]{};
@@ -447,16 +449,29 @@ void BMI088::update(float dt) {
         data_.gyro[2] = raw_.gyro_z * GYRO_2000_SEN - gyro_offset_[2];
     }
 
-    data_valid_ = spi_ok_ && accel_id_ok && gyro_id_ok && fresh &&
+    data_valid_ = spi_ok_ && accel_id_ok && gyro_id_ok &&
         std::isfinite(data_.temperature) && data_.temperature >= -40.0f && data_.temperature <= 85.0f;
     for (uint8_t axis = 0; axis < 3; ++axis)
         data_valid_ = data_valid_ && std::isfinite(data_.accel[axis]) && std::isfinite(data_.gyro[axis]);
+    // 此时 data_valid_ 只表示读取和物理量正常。
+    waiting_for_sample_ = data_valid_ && !fresh;
+
     const uint32_t now = HAL_GetTick();
-    if (!data_valid_ || now - last_heat_tick_ >= 10U) {
-        HeatControl(); // 硬件错误立即关热，正常温控按实际时间每 10ms 调节
+    if (!data_valid_ || now - last_heat_tick_ >= 10U)
+    {
+        HeatControl();
         last_heat_tick_ = now;
     }
+
+    // 放在温控之后：没有新样本时不进入姿态解算或校准。
+    data_valid_ = data_valid_ && fresh;
 }
+//     const uint32_t now = HAL_GetTick();
+//     if (!data_valid_ || now - last_heat_tick_ >= 10U) {
+//         HeatControl(); // 硬件错误立即关热，正常温控按实际时间每 10ms 调节
+//         last_heat_tick_ = now;
+//     }
+// }
 /* --- 底层通信接口实现 --- */
 
 /**

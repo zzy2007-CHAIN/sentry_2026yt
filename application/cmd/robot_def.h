@@ -11,14 +11,7 @@
  * @author Even
  *
  */
-
-#include <stdbool.h>
-
-#include "FreeRTOS.h"
-#include "task.h"
-// #include "master_process.h"
 #include "stdint.h"
-#include "robot_angle_protocol.h"
 
 
 /* 开发板类型定义,烧录时注意不要弄错对应功能;修改定义后需要重新编译,只能存在一个定义! */

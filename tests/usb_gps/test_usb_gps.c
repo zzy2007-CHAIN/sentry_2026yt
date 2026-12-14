@@ -28,7 +28,7 @@ static void test_bitfield_layout(void)
 {
     USB_GPS_Ctrl_s ctrl;
     uint8_t gimbal[17] = {0x55, 0x10};
-    uint8_t chassis[17] = {0x55, 0x11};
+    uint8_t chassis[16] = {0x55, 0x11};
     uint8_t match[6] = {0x55, 0x12, 0, 0x34, 0x12};
     for (unsigned raw = 0; raw < 256; ++raw) {
         gimbal[2] = chassis[2] = match[2] = (uint8_t)raw;
@@ -77,23 +77,77 @@ static void test_bitfield_layout(void)
     }
 }
 
+/* Fixed V4 wire vectors: independent of packed structs and checksum helper. */
+static void test_v4_wire_frames(void)
+{
+    /* 0x11: spin/defend, angle=1, vx=-2, vy=3.5; checksum is byte 15. */
+    const uint8_t chassis[] = {
+        0x55, 0x11, 0x60,
+        0x00, 0x00, 0x80, 0x3f,
+        0x00, 0x00, 0x00, 0xc0,
+        0x00, 0x00, 0x60, 0x40, 0xe5
+    };
+    USB_GPS_Ctrl_s ctrl;
+    USB_GPS_Init();
+    USB_GPS_Receive(chassis, 15);
+    USB_GPS_Task();
+    USB_GPS_GetCtrlData(&ctrl, 0);
+    assert(ctrl.chassis_id == 0);
+    USB_GPS_Receive(chassis + 15, 1);
+    USB_GPS_Task();
+    USB_GPS_GetCtrlData(&ctrl, 1);
+    assert(ctrl.chassis_id == 1);
+    assert(ctrl.chassis_cmd.chassis_mode == USB_GPS_CHASSIS_SPIN);
+    assert(ctrl.chassis_cmd.robot_pose == USB_GPS_POSE_DEFEND);
+    assert(ctrl.chassis_cmd.follow_gimbal_angle == 1.0f);
+    assert(ctrl.chassis_cmd.vx == -2.0f && ctrl.chassis_cmd.vy == 3.5f);
+
+    /* 0x60: all nine float32 fields, in document order without a height byte. */
+    const uint8_t expected[] = {
+        0x55, 0x60,
+        0x00, 0x00, 0x80, 0x3f,
+        0x00, 0x00, 0x00, 0xc0,
+        0x00, 0x00, 0x60, 0x40,
+        0x00, 0x00, 0x80, 0xc0,
+        0x00, 0x00, 0xa0, 0x40,
+        0x00, 0x00, 0xc0, 0xc0,
+        0x00, 0x00, 0xe0, 0x40,
+        0x00, 0x00, 0x00, 0xc1,
+        0x00, 0x00, 0x10, 0x41, 0xa6
+    };
+    USB_GPS_Send_60_RealTime_s realtime = {0};
+    realtime.pitch = 1.0f;
+    realtime.small_yaw = -2.0f;
+    realtime.big_yaw = 3.5f;
+    realtime.offset_angle = -4.0f;
+    realtime.speed_x = 5.0f;
+    realtime.speed_y = -6.0f;
+    realtime.speed_w = 7.0f;
+    realtime.accel_x = -8.0f;
+    realtime.accel_y = 9.0f;
+    cdc.TxState = 0;
+    assert(USB_GPS_SendRealTime(&realtime) == USBD_OK);
+    assert(sent_length == sizeof(expected));
+    assert(memcmp(sent, expected, sizeof(expected)) == 0);
+}
+
 int main(void)
 {
     USB_GPS_Ctrl_s ctrl;
     USB_GPS_Statistics_s stats;
     uint8_t gimbal[17] = {0x55, 0x10, 0x8f, 1};
-    uint8_t chassis[17] = {0x55, 0x11, 0x60};
+    uint8_t chassis[16] = {0x55, 0x11, 0x60};
     float yaw = 1.25f, pitch = -0.5f, speed = 2.0f;
     memcpy(gimbal + 4, &yaw, 4); memcpy(gimbal + 8, &pitch, 4);
     memcpy(gimbal + 12, &speed, 4); checksum(gimbal, sizeof(gimbal));
-    memcpy(chassis + 3, &yaw, 4); chassis[15] = 42; checksum(chassis, sizeof(chassis));
+    memcpy(chassis + 3, &yaw, 4); checksum(chassis, sizeof(chassis));
     USB_GPS_Init();
     assert(receive_callback != NULL);
     USB_GPS_Task();
     memcpy(usb_buffer, gimbal, 7); receive_callback(7); USB_GPS_Task();
     USB_GPS_GetCtrlData(&ctrl, 0); assert(ctrl.gimbal_id == 0);
-    memcpy(usb_buffer, gimbal + 7, 10); memcpy(usb_buffer + 10, chassis, 17);
-    receive_callback(27); USB_GPS_Task();
+    memcpy(usb_buffer, gimbal + 7, 10); memcpy(usb_buffer + 10, chassis, sizeof(chassis));
+    receive_callback(26); USB_GPS_Task();
     USB_GPS_GetCtrlData(&ctrl, 1);
     assert(ctrl.gimbal_id == 2 && ctrl.chassis_id == 1);
     assert(ctrl.gimbal_cmd.shoot_mode == 1 && ctrl.gimbal_cmd.bull_freq == 3);
@@ -101,7 +155,7 @@ int main(void)
     assert(ctrl.gimbal_cmd.gimbal_scan.small_yaw_range == pitch);
     assert(ctrl.gimbal_cmd.big_yaw.yaw_angle == speed);
     assert(ctrl.chassis_cmd.robot_pose == 2 && ctrl.chassis_cmd.chassis_mode == 1);
-    assert(ctrl.chassis_cmd.distance_z == 42 && ctrl.last_chassis_rx_ms == 123);
+    assert(ctrl.last_chassis_rx_ms == 123);
     USB_GPS_GetCtrlData(&ctrl, 0); assert(ctrl.gimbal_id == 0 && ctrl.chassis_id == 0);
     gimbal[16]++; USB_GPS_Receive(gimbal, sizeof(gimbal));
     USB_GPS_Receive(chassis, sizeof(chassis)); USB_GPS_Task();
@@ -119,6 +173,7 @@ int main(void)
     assert(sent_length == 9 && sent[1] == 0x63 && sent[7] == 0x0b);
     assert(sent[8] == USB_GPS_CalculateChecksum(sent, 8));
     test_bitfield_layout();
+    test_v4_wire_frames();
     puts("USB GPS protocol tests passed");
     return 0;
 }

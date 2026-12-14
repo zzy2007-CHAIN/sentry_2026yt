@@ -141,6 +141,15 @@ public:
         return measure_.state <= 1U ? 0U : measure_.state;
     }
 
+    // 原始驱动状态：0 失能，1 使能，大于 1 为驱动状态/故障码。
+    uint8_t GetDriverState() const {
+        return measure_.state;
+    }
+
+    bool IsDriverEnabled() const {
+        return measure_.state == 1U;
+    }
+
     float GetTorqueCommand() const {
         return torque_command_;
     }

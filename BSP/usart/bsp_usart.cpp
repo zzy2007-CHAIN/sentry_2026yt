@@ -6,7 +6,7 @@
  * @brief 串口bsp层实现
  */
 #include "bsp_usart.h"
-#include "DR16.h"
+// #include "DR16.h" // DR16 暂停使用。
 #include <cstring>
 
 /* 静态全局变量管理 */
@@ -233,9 +233,10 @@ extern "C" {
  */
 void HAL_UARTEx_RxEventCallback(UART_HandleTypeDef* huart, uint16_t Size)
 {
-    if (DR16_OnRxEvent(huart, Size)) {
-        return;
-    }
+    // DR16 暂停使用，不再截获 UART 接收回调。
+    // if (DR16_OnRxEvent(huart, Size)) {
+    //     return;
+    // }
 
     USARTInstance::DispatchRxEvent(huart, Size);
 }
@@ -254,9 +255,9 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef* huart)
  */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef* huart)
 {
-    if (DR16_OnError(huart)) {
-        return;
-    }
+    // if (DR16_OnError(huart)) {
+    //     return;
+    // }
     USARTInstance::DispatchErrorEvent(huart);
 }
 

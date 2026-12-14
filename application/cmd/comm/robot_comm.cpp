@@ -1,7 +1,7 @@
 #include "robot_comm.h"
 #include "Dyaw.h"
-#include "robot_angle.h"
 #include "INS_Task.h"
+#include "i6x_control.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -26,49 +26,48 @@ extern "C" {
 // volatile GimbalChassisDebug gimbal_chassis_debug{};
 // }
 
-#include "robot_angle.h"
 #include "fdcan.h"
 #include <cmath>
 
 namespace
 {
 constexpr float RadToDeg = 57.2957795f;
-constexpr float MaxChassisSpeed = 1500.0f; // mm/s
-constexpr float MaxChassisOmega = 4.0f;    // rad/s
+// constexpr float MaxChassisSpeed = 1500.0f; // mm/s
+// constexpr float MaxChassisOmega = 4.0f;    // rad/s
 
-    float NormalizeChannel(uint16_t raw)
-    {
-        const int32_t value =
-            static_cast<int32_t>(raw) - RC_CH_VALUE_OFFSET;
+//     float NormalizeChannel(uint16_t raw)
+//     {
+//         const int32_t value =
+//             static_cast<int32_t>(raw) - RC_CH_VALUE_OFFSET;
 
-        if (value >= -15 && value <= 15)
-            return 0.0f;
+//         if (value >= -15 && value <= 15)
+//             return 0.0f;
 
-        return std::clamp(value / 660.0f, -1.0f, 1.0f);
-    }
+//         return std::clamp(value / 660.0f, -1.0f, 1.0f);
+//     }
 
-    bool ValidSwitch(uint8_t value)
-    {
-        return value == RC_SW_UP ||
-               value == RC_SW_MID ||
-               value == RC_SW_DOWN;
-    }
+//     bool ValidSwitch(uint8_t value)
+//     {
+//         return value == RC_SW_UP ||
+//                value == RC_SW_MID ||
+//                value == RC_SW_DOWN;
+//     }
 
-    bool SeparatedMode(const RC_Ctl_t& remote)
-    {
-        return remote.rc.s1 == RC_SW_UP &&
-               remote.rc.s2 == RC_SW_UP;
-    }
+//     bool SeparatedMode(const RC_Ctl_t& remote)
+//     {
+//         return remote.rc.s1 == RC_SW_UP &&
+//                remote.rc.s2 == RC_SW_UP;
+//     }
 
 }
 
 
 // CanComm 构造时会注册接收回调、CAN 实例和离线守护实例
 // 两端 ID 交叉对应：本端 tx_id 等于对端 rx_id，本端 rx_id 等于对端 tx_id
-robot_angle::robot_angle()
+robot_angle_comm::robot_angle_comm()
     : can_comm({
           .can_config = {
-              .can_handle = &hfdcan1,
+              .can_handle = &hfdcan3,
               .tx_id = 0x115, // 云台 -> 底盘；与 chassis 的 rx_id 对应
               .rx_id = 0x114, // 底盘 -> 云台；与 chassis 的 tx_id 对应
           },
@@ -77,7 +76,7 @@ robot_angle::robot_angle()
 {
 }
 
-void robot_angle::SendChassisCommand(const Chassis_Ctrl_Cmd_s& cmd)
+void robot_angle_comm::SendChassisCommand(const Chassis_Ctrl_Cmd_s& cmd)
 {
     // 控制任务每轮调用，实际命令发送间隔至少 5ms，避免占满总线。
     const uint32_t now = HAL_GetTick();
@@ -89,7 +88,7 @@ void robot_angle::SendChassisCommand(const Chassis_Ctrl_Cmd_s& cmd)
     last_command_tick_ = now;
 }
 
-void robot_angle::Update(
+void robot_angle_comm::Update(
     const modules::InertialSystem::Attitude&)
 {
     // 本函数仅接收底盘反馈；保留姿态参数兼容原接口，不再发送裸 yaw/pitch。
@@ -112,7 +111,7 @@ void robot_angle::Update(
 }
 
 
-bool robot_angle::IsChassisOnline() const
+bool robot_angle_comm::IsChassisOnline() const
 {
     // 首包标志排除启动误判；守护计数依赖 DaemonTask；时间差额外限制缓存年龄。
     // 掉线只改变在线判断，GetChassisFeedback() 仍可返回最后一次缓存供调试。
@@ -123,7 +122,7 @@ bool robot_angle::IsChassisOnline() const
 void robot_comm::Update()
 {
     auto& yaw = Dyaw::Instance();
-    auto& link = robot_angle::Instance();
+    auto& link = robot_angle_comm::Instance();
 
     // 复制本板 IMU 快照。
     uint32_t irq = __get_PRIMASK();
@@ -134,11 +133,11 @@ void robot_comm::Update()
     // 接收底盘实际速度、角速度反馈。
     link.Update(sample);
 
-    const uint32_t now = HAL_GetTick();
-    const float dt = last_update_tick_ == 0U
-        ? 0.001f
-        : static_cast<float>(now - last_update_tick_) * 0.001f;
-    last_update_tick_ = now;
+    const uint32_t now = HAL_GetTick(); // IMU 样本超时判断仍需要时间戳。
+//     const float dt = last_update_tick_ == 0U
+//         ? 0.001f
+//         : static_cast<float>(now - last_update_tick_) * 0.001f;
+//     last_update_tick_ = now;
 
     // 偶发缺少新样本时沿用最近有效姿态；源采样超过100ms才判无效。
     if (sample.valid && std::isfinite(sample.yaw_rad))
@@ -150,58 +149,64 @@ void robot_comm::Update()
         ? imu_yaw_
         : std::numeric_limits<float>::quiet_NaN());
 
-    // 同步读取遥控器解包数据和第五通道。
-    irq = __get_PRIMASK();
-    __disable_irq();
+//     // 同步读取遥控器解包数据和第五通道。
+//     irq = __get_PRIMASK();
+//     __disable_irq();
 
-    const uint32_t frame_count = dr16_frame_count;
-    // 帧计数只统计有效帧；共享解析数据可能已被后续无效帧覆盖。
-    if (frame_count != last_frame_count_ && dr16_valid)
-    {
-        remote_ = *DR16_GetData();
+//     const uint32_t frame_count = dr16_frame_count;
+//     // 帧计数只统计有效帧；共享解析数据可能已被后续无效帧覆盖。
+//     if (frame_count != last_frame_count_ && dr16_valid)
+//     {
+//         remote_ = *DR16_GetData();
 
-        yaw_wheel_ =
-            (static_cast<uint16_t>(dr16_raw_data[16]) |
-             (static_cast<uint16_t>(dr16_raw_data[17]) << 8))
-            & 0x07FFU;
+//         yaw_wheel_ =
+//             (static_cast<uint16_t>(dr16_raw_data[16]) |
+//              (static_cast<uint16_t>(dr16_raw_data[17]) << 8))
+//             & 0x07FFU;
 
-        last_frame_count_ = frame_count;
-        last_remote_tick_ = HAL_GetTick();
-    }
+//         last_frame_count_ = frame_count;
+//         last_remote_tick_ = HAL_GetTick();
+//     }
 
-    __set_PRIMASK(irq);
+//     __set_PRIMASK(irq);
 
-    const bool remote_online =
-        frame_count != 0U &&
-        HAL_GetTick() - last_remote_tick_ <= 100U;
+//     const bool remote_online =
+//         frame_count != 0U &&
+//         HAL_GetTick() - last_remote_tick_ <= 100U;
 
-    // Dyaw 保留遥控目标到 yaw 目标角度的转换。
-    // 此处只更新目标，不执行 PID 或发送电机控制帧。
-    yaw.UpdateRemoteControl(
-        remote_,
-        remote_online,
-        link.GetChassisOmega(),
-        dt,
-        yaw_wheel_);
+//     // Dyaw 保留遥控目标到 yaw 目标角度的转换。
+//     // 此处只更新目标，不执行 PID 或发送电机控制帧。
+//     yaw.UpdateRemoteControl(
+//         remote_,
+//         remote_online,
+//         link.GetChassisOmega(),
+//         dt,
+//         yaw_wheel_);
 
-    // 保留原有调试状态位。
-    const bool switches_valid =
-        ValidSwitch(remote_.rc.s1) &&
-        ValidSwitch(remote_.rc.s2);
+//     // 保留原有调试状态位。
+//     const bool switches_valid =
+//         ValidSwitch(remote_.rc.s1) &&
+//         ValidSwitch(remote_.rc.s2);
 
-    const bool emergency_stop =
-        remote_.rc.s1 == RC_SW_DOWN &&
-        remote_.rc.s2 == RC_SW_DOWN;
+//     const bool emergency_stop =
+//         remote_.rc.s1 == RC_SW_DOWN &&
+//         remote_.rc.s2 == RC_SW_DOWN;
 
-    robot_debug_flags =
-        1U |
-        (remote_online ? 1U << 1 : 0U) |
-        (switches_valid ? 1U << 2 : 0U) |
-        (!emergency_stop ? 1U << 3 : 0U) |
+//     robot_debug_flags =
+//         1U |
+//         (remote_online ? 1U << 1 : 0U) |
+//         (switches_valid ? 1U << 2 : 0U) |
+//         (!emergency_stop ? 1U << 3 : 0U) |
+//         (yaw.IsOnline() ? 1U << 4 : 0U) |
+//         (yaw.IsReady() ? 1U << 5 : 0U) |
+//         (yaw.IsEnabled() ? 1U << 6 : 0U) |
+//         (0U);
+    // DR16 已停用且尚无替代遥控器：维持 yaw 失能，不生成遥控目标。
+    yaw.SetEnable(false);
+    robot_debug_flags = 1U |
         (yaw.IsOnline() ? 1U << 4 : 0U) |
-        (yaw.IsReady() ? 1U << 5 : 0U) |
-        (yaw.IsEnabled() ? 1U << 6 : 0U) |
-        (0U);
+        (yaw.IsReady() ? 1U << 5 : 0U);
+
 }
 
 void robot_comm::Send()
@@ -209,34 +214,38 @@ void robot_comm::Send()
     auto& yaw = Dyaw::Instance();
     Chassis_Ctrl_Cmd_s cmd{};
 
-    if (yaw.IsEnabled() && yaw.IsReady())
-    {
-        cmd.vx = static_cast<int16_t>(
-            -NormalizeChannel(remote_.rc.ch3) * MaxChassisSpeed);
+//     if (yaw.IsEnabled() && yaw.IsReady())
+//     {
+//         cmd.vx = static_cast<int16_t>(
+//             -NormalizeChannel(remote_.rc.ch3) * MaxChassisSpeed);
 
-        cmd.vy = static_cast<int16_t>(
-            NormalizeChannel(remote_.rc.ch2) * MaxChassisSpeed);
+//         cmd.vy = static_cast<int16_t>(
+//             NormalizeChannel(remote_.rc.ch2) * MaxChassisSpeed);
 
-        const bool separated = SeparatedMode(remote_);
+//         const bool separated = SeparatedMode(remote_);
 
-        cmd.chassis_mode = separated
-            ? CHASSIS_NO_FOLLOW
-            : CHASSIS_FOLLOW_GIMBAL_YAW;
+//         cmd.chassis_mode = separated
+//             ? CHASSIS_NO_FOLLOW
+//             : CHASSIS_FOLLOW_GIMBAL_YAW;
 
-        // 协议单位为 0.01 rad/s。
-        cmd.wz = separated
-            ? static_cast<int16_t>(
-                -NormalizeChannel(remote_.rc.ch0) *
-                MaxChassisOmega * 100.0f)
-            : 0;
+//         // 协议单位为 0.01 rad/s。
+//         cmd.wz = separated
+//             ? static_cast<int16_t>(
+//                 -NormalizeChannel(remote_.rc.ch0) *
+//                 MaxChassisOmega * 100.0f)
+//             : 0;
 
-        cmd.gimbal_mode = GIMBAL_GYRO_MODE;
-    }
-    else
-    {
-        cmd.chassis_mode = CHASSIS_ZERO_FORCE;
-        cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
-    }
+//         cmd.gimbal_mode = GIMBAL_GYRO_MODE;
+//     }
+//     else
+//     {
+//         cmd.chassis_mode = CHASSIS_ZERO_FORCE;
+//         cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
+//     }
+
+    // 暂无遥控器接入，继续发送明确的零力命令，避免底盘沿用旧速度。
+    cmd.chassis_mode = CHASSIS_ZERO_FORCE;
+    cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
 
     // 编码器相对偏角：rad -> 0.01°。
     cmd.offset_angle = static_cast<int16_t>(
@@ -250,8 +259,51 @@ void robot_comm::Send()
     // gimbal_chassis_debug.yaw_enabled = yaw.IsEnabled();
     // gimbal_chassis_debug.yaw_ready = yaw.IsReady();
 
-    robot_angle::Instance().SendChassisCommand(cmd);
+    robot_angle_comm::Instance().SendChassisCommand(cmd);
     // ++gimbal_chassis_debug.send_calls;
+}
+
+void ChassisI6xRemoteTaskStep()
+{
+    const auto& state = I6xControl::GetState();
+    auto& yaw = Dyaw::Instance();
+    auto& chassis = robot_angle_comm::Instance();
+    const auto& sw = state.rc.switch_position;
+
+    Chassis_Ctrl_Cmd_s cmd{};
+    cmd.loader_mode = LOAD_STOP;
+    cmd.chassis_mode = CHASSIS_ZERO_FORCE;
+    cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
+
+    if (state.run)
+    {
+        cmd.chassis_mode = CHASSIS_NO_FOLLOW;
+        cmd.gimbal_mode =
+            yaw.IsReady() ? GIMBAL_GYRO_MODE : GIMBAL_ZERO_FORCE;
+
+        // 左摇杆始终控制底盘平移。
+        cmd.vx = static_cast<int16_t>(
+            I6xControl::kForwardSign *
+            I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_Y]) *
+            I6xControl::kMoveSpeed);
+
+        cmd.vy = static_cast<int16_t>(
+            I6xControl::kLeftSign *
+            I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_X]) *
+            I6xControl::kMoveSpeed);
+
+        // A 下拨时，在平移指令上叠加旋转速度。
+        cmd.wz =
+            sw[FSi6XConfig::SWA] == I6xControl::kDown
+                ? static_cast<int16_t>(I6xControl::kSpinSpeed * 100.0f)
+                : 0;
+
+        cmd.offset_angle = static_cast<int16_t>(
+            yaw.GetRelativeAngle() * 18000.0f / PI);
+    }
+
+    chassis.Update(state.imu);
+    chassis.SendChassisCommand(cmd);
 }
 
 

@@ -12,34 +12,7 @@
  *          通过 MCU 角度环和速度环控制 pitch 轴。
  */
 
-namespace
-{
-    constexpr float PITCH_P_MAX = 12.5f;
-    constexpr float PITCH_V_MAX = 10.0f;
-    constexpr float PITCH_T_MAX = 10.0f;
 
-    /**
-     * @brief 编码器反馈实际回绕周期
-     * @details
-     *  如果已经确认反馈以 2PI 回绕，则填写 2PI；
-     *  如果 pitch 的 0~90°运动不会跨越反馈回绕点，
-     *  或尚未确认回绕周期，则填写 0。
-     */
-    constexpr float PITCH_FEEDBACK_PERIOD = 0.0f;
-
-    /**
-     * @brief pitch 角度范围
-     */
-    constexpr float PITCH_MIN_ANGLE = 0.0f;
-    constexpr float PITCH_MAX_ANGLE = 1.57079632679f;
-
-    /**
-     * @brief 角度环参数
-     * @details 输出目标速度，单位 rad/s。
-     */
-    constexpr float PITCH_ANGLE_KP = 15.0f;
-
-}
 
 /**
  * @brief 初始化 DM4340 pitch 电机
@@ -51,14 +24,14 @@ void Dpicth::Init()
 
     auto& manager = Motor::DM4340MotorManager::Instance();
 
-    Motor::MotorInitConfig pitch_conf{};
+    Motor::MotorInitConfig dpitch_conf{};
 
     /*
      * 工程中的 MotorType 暂无 DM4340 枚举。
      * DM4340 实际由 DM4340MotorManager 管理，
      * 因此这里不使用 DMJ4310 枚举冒充 DM4340。
      */
-    pitch_conf.motor_type = Motor::MotorType::NONE;
+    dpitch_conf.motor_type = Motor::MotorType::DM4340;
 
     /*
      * 角度环和速度环均使用编码器数据。
@@ -66,121 +39,98 @@ void Dpicth::Init()
      * data.relative_angle 和 data.real_speed
      * 都是由 DM4340 电机编码器计算得到的反馈值。
      */
-    pitch_conf.controller_setting = {
-        .outer_loop_type = Motor::LoopType::ANGLE_LOOP,
-
-        .close_loop_type_mask =
-            static_cast<uint8_t>(Motor::LoopType::ANGLE_LOOP) |
-            static_cast<uint8_t>(Motor::LoopType::SPEED_LOOP),
-
+    dpitch_conf.controller_setting = {
+        .outer_loop_type = Motor::LoopType::OPEN_LOOP,
+        .close_loop_type_mask = 0,
         .feedforward_mask = Motor::FeedforwardType::NONE,
-
         .motor_reverse_flag = Motor::Direction::NORMAL,
-
-        /*
-         * relative_angle 和 real_speed 已经按照
-         * pitch_direction 转换成机构正方向，
-         * 所以最终力矩需要根据方向反向输出。
-         */
-        .feedback_reverse_flag =
-            pitch_direction > 0.0f
-                ? Motor::Direction::NORMAL
-                : Motor::Direction::REVERSE,
-
-        .angle_feedback_source = Motor::FeedbackSource::OTHER_FEED,
-        .speed_feedback_source = Motor::FeedbackSource::OTHER_FEED,
+        .feedback_reverse_flag = Motor::Direction::NORMAL,
+        .angle_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
+        .speed_feedback_source = Motor::FeedbackSource::MOTOR_FEED,
     };
 
-    /*
-     * 角度环：
-     * 目标角度 - 编码器反馈角度
-     * 输出目标速度。
-     */
-    pitch_conf.angle_pid_config = {
+    dpitch_conf.angle_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
         .max_out = 0.0f, // 角速度输出，rad/s
     };
-
-    /*
-     * 速度环：
-     * 目标速度 - 编码器反馈速度
-     * 输出目标力矩。
-     */
-    pitch_conf.speed_pid_config = {
+    dpitch_conf.speed_pid_config = {
         .kp = 0.0f,
         .ki = 0.0f,
         .kd = 0.0f,
         .max_out = 0.0f,
     };
 
-    pitch_conf.current_pid_config = {};
+    dpitch_conf.current_pid_config = {};
 
     /*
      * 反馈数据由 UpdateMeasure() 更新，
      * 数据源本质上仍然是 DM4340 的电机编码器。
      */
-    pitch_conf.other_angle_feedback_ptr =
+    dpitch_conf.other_angle_feedback_ptr =
         &data.relative_angle;
 
-    pitch_conf.other_speed_feedback_ptr =
+    dpitch_conf.other_speed_feedback_ptr =
         &data.real_speed;
 
-    pitch_conf.can_config = {
+    dpitch_conf.can_config = {
         .mode = bsp::FdcanMode::Classic_mod,
-        .can_handle = &hfdcan1,
-        .tx_id = 0x07,
-        .rx_id = 0x08,
+        .can_handle = &hfdcan2,
+        .tx_id = 0x03,
+        .rx_id = 0x07,
         .callback = nullptr,
         .owner_id = nullptr,
     };
 
-    pitch_conf.mit_mode_enabled = true;
+    dpitch_conf.mit_mode_enabled = true;
 
     /*
      * 使用 MIT 力矩模式。
      * 角度环和速度环在 MCU 侧计算，
      * 最终通过 torque_command_ 发送力矩。
      */
-    pitch_conf.dm_params = {
+    dpitch_conf.dm_params = {
         .pos_set = 0.0f,
         .vel_set = 0.0f,
         .tor_set = 0.0f,
-        .kp_set = 0.0f,
-        .kd_set = 1.0f,
-        .mode = Motor::DMControlMode::TORQUE_ONLY,
+        .kp_set = DPITCH_MIT_Kp,
+        .kd_set = DPITCH_MIT_Kd,
+        .mode = Motor::DMControlMode::POSITION_SPEED,
     };
 
-    const Motor::DM4340Range pitch_range = {
-        .p_max = PITCH_P_MAX,
-        .v_max = PITCH_V_MAX,
-        .t_max = PITCH_T_MAX,
-        .feedback_period = PITCH_FEEDBACK_PERIOD,
+    const Motor::DM4340Range dpitch_range = {
+        .p_max = DPITCH_P_MAX,
+        .v_max = DPITCH_V_MAX,
+        .t_max = DPITCH_T_MAX,
+        .feedback_period = DPITCH_FEEDBACK_PERIOD,
     };
 
-    motor = manager.Init(pitch_conf, pitch_range);
+    motor = manager.Init(dpitch_conf, dpitch_range);
 
     if (motor == nullptr)
         return;
 
-    motor->SetControlMode(Motor::DMControlMode::TORQUE_ONLY);
-    motor->SetMITGains(0.0f, 0.0f);
+    motor->SetControlMode(Motor::DMControlMode::POSITION_SPEED);
+    motor->SetMITGains(DPITCH_MIT_Kp, DPITCH_MIT_Kd);
     motor->SetVelocityRef(0.0f);
     motor->SetTorqueFeedforward(0.0f);
-    motor->SetRef(0.0f);
+    motor->SetPositionRef(0.0f);
 
     initialized = true;
     pitch_enabled = false;
     enable_requested = false;
     target_valid = false;
 
-    /*
-     * 发送一次使能命令进入电机模式，
-     * 随后立即关闭本地输出，等待上层 SetEnable(true)。
-     */
-    motor->SetEnable(true);
+    // 初始化时先发送 FD，让驱动器退出使能状态。
+    // 这里的 Reset() 封装的是电机 FD 命令，不是复位 MCU，
+    // 也不会设置编码器零点。
+    motor->Reset();
+    // 清除主控本地输出状态
     motor->SetEnable(false);
+    // 发送零增益、零力矩 MIT 帧，覆盖可能残留的控制参数
+    motor->ControlTick();
+    motor->Transmit();
 }
 
 /**
@@ -273,7 +223,7 @@ void Dpicth::UpdateMeasure()
     const float motor_total_angle =
         measure.position +
         static_cast<float>(measure.total_round) *
-            PITCH_FEEDBACK_PERIOD;
+            DPITCH_FEEDBACK_PERIOD;
 
     data.motor_angle = measure.position;
 
@@ -305,7 +255,13 @@ void Dpicth::PitchMotionPlan()
      */
     target_angle = LimitTarget(target_angle);
 
-    motor->SetRef(target_angle);
+    const float motor_target =
+    data.motor_angle +
+    pitch_direction * (target_angle - data.relative_angle);
+
+    motor->SetVelocityRef(0.0f);
+    motor->SetTorqueFeedforward(0.0f);
+    motor->SetPositionRef(motor_target);
 }
 
 /**
@@ -317,8 +273,8 @@ void Dpicth::SafetyCheck()
         enable_requested &&
         IsReady() &&
         GetMotorState() == 0U &&
-        data.mos_temperature < Dpicth_mos_max_temperature &&
-        data.rotor_temperature < Dpicth_rotor_max_temperature;
+        data.mos_temperature < DPITCH_Mos_Max_Temperature &&
+        data.rotor_temperature < DPITCH_Rotor_Max_Temperature;
 
     pitch_enabled = output_allowed;
 
@@ -449,6 +405,13 @@ uint8_t Dpicth::GetMotorState() const
         : motor->GetErrorCode();
 }
 
+uint8_t Dpicth::GetDriverState() const
+{
+    return motor == nullptr
+        ? 0xFFU
+        : motor->GetDriverState();
+}
+
 /**
  * @brief 将目标角度限制在 0~90°范围内
  */
@@ -456,8 +419,8 @@ float Dpicth::LimitTarget(float angle) const
 {
     return Constrain(
         angle,
-        PITCH_MIN_ANGLE,
-        PITCH_MAX_ANGLE);
+        DPITCH_MIN_ANGLE,
+        DPITCH_MAX_ANGLE);
 }
 
 /**
@@ -482,7 +445,7 @@ float Dpicth::GetMotorTotalAngle() const
 
     return measure.position +
            static_cast<float>(measure.total_round) *
-               PITCH_FEEDBACK_PERIOD;
+               DPITCH_FEEDBACK_PERIOD;
 }
 
 /**

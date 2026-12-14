@@ -1,19 +1,7 @@
-/**
- * @file Xyaw.h
- * @brief DM4310 小 yaw 轴控制器
- * @details 与大 yaw（Dyaw）不同，本类只使用电机编码器反馈，不依赖 IMU：
- *          以软件零位为基准，用编码器多圈角度换算相对机械零位的连续角度，
- *          并在 MCU 侧完成目标限幅、限位保护、速度积分与力矩前馈。
- *          坐标系约定：统一以机构（小 yaw）正方向为正，编码器安装方向由
- *          yaw_direction 归一化，上层无需关心电机安装朝向。
- * @note 角度单位均为 rad，速度单位为 rad/s，温度单位为摄氏度。
- * @date 2026
- * @version 1.0
- */
-
 #pragma once
+
 #include "DM4310.h"
-#include <cstdint>
+#include <cmath>
 
 /**
  * @namespace Xyaw_4310
@@ -222,21 +210,18 @@ public:
      */
     void SetTorqueFeedforward(float torque);
 
-    /** @} */
-
-    /** @name 状态读取 */
-    /** @{ */
-
-    /** @brief 获取小 yaw 轴实时状态数据 */
+    //获取小 yaw 轴实时状态数据
     const Xyaw_4310::XyawData& GetData() const;
-    /** @brief 获取相对机械零位的连续角度，单位 rad */
+    //获取相对机械零位的连续角度，单位 rad
     float GetRelativeAngle() const;
-    /** @brief 获取实际角速度，单位 rad/s */
+    //获取实际角速度，单位 rad/s
     float GetRealSpeed() const;
-    /** @brief 获取当前目标角度，单位 rad */
+    //获取当前目标角度，单位 rad
     float GetTargetAngle() const;
 
-    /** @} */
+    float UpdateI6xRemote(float vrb, bool run, float dt);
+
+
 
 private:
     /** @brief 私有构造函数，禁止外部实例化 */
@@ -254,21 +239,21 @@ private:
      * @details 离线或反馈无效时撤销零位与目标有效性；有效时在临界区内一次性
      *          复制测量值，避免多字段来自不同帧。
      */
-    void UpdateMeasure();
+    void XYaw_UpdateMeasure();
 
     /**
      * @brief 生成并写入本周期控制目标
      * @details 先对目标限幅，再写入当前位置参考，并把力矩前馈换算到电机方向；
      *          到达限位时抑制继续向外的力矩前馈。
      */
-    void YawMotionPlan();
+    void XYawMotionPlan();
 
     /**
      * @brief 保护检查并决定实际输出许可
      * @details 依次检查上层请求、就绪状态、驱动器故障码、MOS/转子温度，
      *          并在实际角度越过配置边界时撤销请求，避免边界附近反复通断。
      */
-    void SafetyCheck();
+    void XYaw_SafetyCheck();
 
     /**
      * @brief 根据实际角度更新限位状态
@@ -323,44 +308,49 @@ private:
 
     /** @name 编码器零位与方向 */
     float zero_motor_total_angle = 0.0f; ///< 软件零位对应的编码器连续角度，单位 rad
-    float yaw_direction = 1.0f;          ///< +1 或 -1，用于统一机构正方向
+    float Xyaw_direction = 1.0f;          ///< +1 或 -1，用于统一机构正方向
 
 
     /** @name 限幅参数：具体数值按机构配置 */
-    float min_angle = 0.0f;           ///< 机械最小角度（未含余量），单位 rad
-    float max_angle = 0.0f;           ///< 机械最大角度（未含余量），单位 rad
-    float limit_margin = 0.0f;        ///< 在物理限位内侧预留的安全余量，单位 rad
-    float max_speed = 0.0f;           ///< 目标积分与角度环的速度上限；配置有效值后才允许运动
+    float min_angle = XYAW_MIN_ANGLE;          ///< 机械最小角度（未含余量），单位 rad
+    float max_angle = XYAW_MAX_ANGLE;           ///< 机械最大角度（未含余量），单位 rad
+    float limit_margin = XYAW_LIMIT_MARGIN;        ///< 在物理限位内侧预留的安全余量，单位 rad
+    float max_speed = XYAW_DEFAULT_MAX_SPEED;           ///< 目标积分与角度环的速度上限；配置有效值后才允许运动
 
 
 
     Xyaw_4310::LimitState limit_state =
         Xyaw_4310::LimitState::NONE;
 
+    /** 小 yaw 机械限位，单位 rad */
+    static constexpr float XYAW_MIN_ANGLE =
+        -120.0f * 3.14159265358979323846f / 180.0f;
 
-    float mos_max_temperature = 90.0f;   ///< MOS 最大允许温度，单位摄氏度
-    float rotor_max_temperature = 110.0f;///< 转子最大允许温度，单位摄氏度
+    static constexpr float XYAW_MAX_ANGLE =
+         120.0f * 3.14159265358979323846f / 180.0f;
 
+    /** 限位内侧安全余量，单位 rad */
+    static constexpr float XYAW_LIMIT_MARGIN =
+        1.0f * 3.14159265358979323846f / 180.0f;
+
+    /** 默认目标最大角速度，单位 rad/s */
+    static constexpr float XYAW_DEFAULT_MAX_SPEED = 4.0f;
     /** @name DM4310 MIT 参数 */
     /** @{ */
-    float XYaw_MIT_Kp = 25.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float XYaw_MIT_Kp = 5.0f;             ///< MIT 位置增益，范围 [0, 500]0]]
     float XYaw_MIT_Kd = 1.0f;              ///< MIT 速度增益，范围 [0, 5]
     float XYaw_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
-    float XYaw_Min_Angle = -12.5f;      ///< yaw 最小机械角，单位 rad
-    float XYaw_Max_Angle = 12.5f;       ///< yaw 最大机械角，单位 rad
     float XYaw_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
     float XYaw_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度
     /** @} */
-    /** @name DR16 yaw 控制参数 */
-    /** @{ */
-    static constexpr int32_t Remote_Deadband = 15;
-    static constexpr float Remote_Max_Value = 660.0f;
-    static constexpr float Max_Yaw_Speed = 4.0f; ///< 最大云台空间角速度，单位 rad/s
-    static constexpr float Max_Chassis_Speed = 1500.0f; ///< 最大平移速度，单位 mm/s
-    static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
-    static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
-    static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
-    /** @} */
+    // DR16 暂停使用：保留原遥控参数供恢复，当前小 yaw 控制不使用这些参数。
+    // static constexpr int32_t Remote_Deadband = 15;
+    // static constexpr float Remote_Max_Value = 660.0f;
+    // static constexpr float Max_Yaw_Speed = 4.0f; ///< 最大云台空间角速度，单位 rad/s
+    // static constexpr float Max_Chassis_Speed = 1500.0f; ///< 最大平移速度，单位 mm/s
+    // static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
+    // static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
+    // static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
     /** @name MIT 协议量程，必须与 DM4310 驱动保持一致 */
     /** @{ */
     static constexpr float XYaw_MIT_Position_Min = -12.5f;
@@ -371,5 +361,9 @@ private:
     static constexpr float XYaw_MIT_Torque_Max = 10.0f;
 
     static constexpr float LIMIT_EPSILON = 0.001f;
-    /** @} */
+
+    float Xyaw_target_speed_feedforward = 0.0f; ///< 目标角速度前馈，rad/s
+    float Xyaw_previous_target_angle = 0.0f;   ///< 上周期角度目标，rad
+    bool Xyaw_target_speed_ff_initialized = false;
+
 };

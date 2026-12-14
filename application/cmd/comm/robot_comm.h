@@ -1,19 +1,19 @@
 #pragma once
 
-#include "DR16.h"
 #include <cstdint>
 #include <limits>
 #include "INS_Task.h"
 #include "can_comm.h"
 #include "robot_angle_protocol.h"
 #include "robot_def.h"
+#include "i6xconfig.hpp"
 
 /**
  * @brief 底盘命令发送单例，同时缓存底盘实际运动反馈。
  * @note 首次调用 Instance() 会注册并启动 FDCAN1 通信，必须在外设和 DWT 初始化后。
  *       Update() 与数据读取接口应在同一任务中使用；返回的引用指向模块内部缓存。
  */
-class robot_angle
+class robot_angle_comm
 {
 public:
     /** @brief 发送速度、控制模式和编码器相对偏角，内部限制发送间隔至少 5ms。 */
@@ -25,9 +25,9 @@ public:
         return IsChassisOnline() ? chassis_feedback_.rec_omega : 0.0f;
     }
     /** @brief 获取唯一实例，避免重复注册同一 CAN 接收 ID。 */
-    static robot_angle& Instance()
+    static robot_angle_comm& Instance()
     {
-        static robot_angle instance;
+        static robot_angle_comm instance;
         return instance;
     }
 
@@ -46,16 +46,16 @@ public:
     bool IsChassisOnline() const;
 
     static constexpr uint32_t Send_Period_Ms = 2U; ///< 旧姿态发送配置，当前未使用；底盘命令间隔由 SendChassisCommand 固定为 5ms。
-    static constexpr uint32_t Feedback_Timeout_Ms = 100U; ///< 底盘反馈有效时长，ms
+    static constexpr uint32_t Feedback_Timeout_Ms = 100U; ///< `底盘反馈有效时长，ms
 
     // 禁止复制单例，防止通信实例的 owner_id 与对象生命周期不一致。
-    robot_angle(const robot_angle&) = delete;
-    robot_angle& operator=(const robot_angle&) = delete;
+    robot_angle_comm(const robot_angle_comm&) = delete;
+    robot_angle_comm& operator=(const robot_angle_comm&) = delete;
 
 private:
     uint32_t last_command_tick_ = 0;
     /** @brief 使用成员初始化列表注册 CanComm，与 chassis.cpp 的方式一致。 */
-    robot_angle();
+    robot_angle_comm();
 
     Gimbal_Angle_Data_s angle_data_{};          ///< 旧姿态缓存，当前未更新。
     Chassis_Upload_Data_s chassis_feedback_{}; ///< 最近一次完整底盘反馈，掉线后保留缓存
@@ -67,6 +67,8 @@ private:
     bool feedback_received_ = false;          ///< 曾收到反馈，避免启动时误判底盘在线
 };
 
+using robot_angle = robot_angle_comm;
+
 class robot_comm
 {
 public:
@@ -76,7 +78,7 @@ public:
         return instance;
     }
 
-    // 更新本板姿态、底盘反馈和遥控目标。
+    // 更新本板姿态与底盘反馈；暂停遥控目标更新，维持 yaw 失能。
     void Update();
 
     // 组装底盘命令，由 robot_angle 限制发送频率。
@@ -85,14 +87,16 @@ public:
 private:
     robot_comm() = default;
 
-    RC_Ctl_t remote_{};
-    uint16_t yaw_wheel_ = RC_CH_VALUE_OFFSET;
-    uint32_t last_frame_count_ = 0;
-    uint32_t last_remote_tick_ = 0;
-    uint32_t last_update_tick_ = 0; // 遥控目标积分使用实际任务间隔。
+//     RC_Ctl_t remote_{};
+//     uint16_t yaw_wheel_ = RC_CH_VALUE_OFFSET;
+//     uint32_t last_frame_count_ = 0;
+//     uint32_t last_remote_tick_ = 0;
+//     uint32_t last_update_tick_ = 0; // 遥控目标积分使用实际任务间隔。
     float imu_yaw_ = std::numeric_limits<float>::quiet_NaN();
     uint32_t last_imu_tick_ = 0; // 最近有效姿态的源采样时间。
 };
+
+void ChassisI6xRemoteTaskStep();
 
 
 // /**

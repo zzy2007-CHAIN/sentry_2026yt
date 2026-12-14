@@ -43,7 +43,7 @@ add_executable(${CMAKE_PROJECT_NAME}
         BSP/power/bsp_power.cpp
         BSP/pwm/bsp_pwm.c
         BSP/usart/bsp_usart.cpp
-        modules/DR16/DR16.c
+        # modules/DR16/DR16.c # DR16 暂停使用，保留原文件供恢复。
         modules/algorithm/Filter/EKF/EKF.c
         modules/algorithm/Filter/Kalman/Kalman_Filter.c
         modules/Math/basic_math.cpp
@@ -58,8 +58,6 @@ add_executable(${CMAKE_PROJECT_NAME}
         modules/daemon/Daemon.cpp
         modules/motor/DJImotor/DJI.cpp
         modules/motor/motor_def.h
-        application/angle/robot_angle.cpp
-        application/angle/robot_angle.h
         modules/algorithm/CRC/crc8.c
         modules/USB_TX/seasky_protocol.c
         modules/USB_TX/USB_GPS.c
@@ -73,8 +71,6 @@ add_executable(${CMAKE_PROJECT_NAME}
         modules/algorithm/Filter/Kalman/arm_matrix_port.c
         modules/algorithm/Math/basic_math.cpp
         modules/algorithm/pid/pid.cpp
-        modules/BMI088/BMI088.cpp
-        modules/BMI088/INS_Task.cpp
         tests/usb_gps/test_usb_gps.c
         application/gimbal/Xyaw/Xyaw.cpp
         application/gimbal/Xyaw/Xyaw.h
@@ -84,10 +80,16 @@ add_executable(${CMAKE_PROJECT_NAME}
         application/gimbal/Dpicth/Dpicth.h
         application/gimbal/Xpicth/Xpicth.cpp
         application/gimbal/Xpicth/Xpicth.h
-        application/booster/booster.cpp
-        application/booster/booster.h
+        application/boost/boost.cpp
+        application/boost/boost.h
+        application/fold/fold.cpp
+        application/fold/fold.h
+        modules/i6x/i6x.hpp
+        modules/i6x/i6xconfig.hpp
+        application/i6x_control/i6x_control.hpp
 )
 # Project files omitted from the original source list.
+target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     "application/chassis/chassis.h"
     "application/cmd/comm/robot_comm.h"
@@ -129,13 +131,10 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     "modules/algorithm/pid/pid.h"
     "modules/algorithm/Ring Buffer/circal_buffer.c"
     "modules/algorithm/Ring Buffer/circal_buffer.h"
-    "modules/BMI088/BMI088_REG.h"
-    "modules/BMI088/BMI088.h"
-    "modules/BMI088/INS_Task.h"
     "modules/daemon/Daemon.h"
-    "modules/DR16/DR16.h"
-    "modules/DR16/remote.c"
-    "modules/DR16/remote.h"
+    # "modules/DR16/DR16.h" # DR16 原代码保留为注释。
+    # "modules/DR16/remote.c" # DR16 暂停使用。
+    # "modules/DR16/remote.h"
     "modules/Math/basic_math.h"
     "modules/message_center/message_center.h"
     "modules/motor/DJImotor/DJI.h"
@@ -192,10 +191,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/task
-        ${CMAKE_CURRENT_SOURCE_DIR}/application/booster
+        ${CMAKE_CURRENT_SOURCE_DIR}/application/fold
+        ${CMAKE_CURRENT_SOURCE_DIR}/application/boost
         ${CMAKE_CURRENT_SOURCE_DIR}/application/chassis
         ${CMAKE_CURRENT_SOURCE_DIR}/application/shoot
-        ${CMAKE_CURRENT_SOURCE_DIR}/application/angle
+        ${CMAKE_CURRENT_SOURCE_DIR}/application/i6x_control
         ${CMAKE_CURRENT_SOURCE_DIR}/application/cmd/robot_cmd
         ${CMAKE_CURRENT_SOURCE_DIR}/application/cmd/comm
         ${CMAKE_CURRENT_SOURCE_DIR}/application/cmd
@@ -203,6 +203,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/application/gimbal/Xyaw
         ${CMAKE_CURRENT_SOURCE_DIR}/application/gimbal/Dpicth
         ${CMAKE_CURRENT_SOURCE_DIR}/application/gimbal/Xpicth
+
 
         ${CMAKE_CURRENT_SOURCE_DIR}/BSP/can
         ${CMAKE_CURRENT_SOURCE_DIR}/BSP/dwt
@@ -228,8 +229,8 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/motor
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/algorithm/CRC
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/USB_TX
-        ${CMAKE_CURRENT_SOURCE_DIR}/modules/DR16
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/message_center
+        ${CMAKE_CURRENT_SOURCE_DIR}/modules/i6x
 
 
 

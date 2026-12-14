@@ -1,7 +1,6 @@
 #include "shoot.h"
-#include "fdcan.h"
-
-#include <cmath>
+#include "i6x_control.hpp"
+#include "boost.h"
 
 /**
  * @brief 初始化两个 M3508
@@ -56,7 +55,7 @@ void Shoot::Init()
     left_motor = manager.Init(friction_conf);
 
     // 注册右摩擦轮，独立对象、独立 PID、独立反馈。
-    friction_conf.can_config.tx_id = 0x00;
+    friction_conf.can_config.tx_id = 0x0;
     right_motor = manager.Init(friction_conf);
 
     if (left_motor == nullptr || right_motor == nullptr)
@@ -228,4 +227,141 @@ void Shoot::ShootMotionPlan()
 
     left_motor->SetEnable(true);
     right_motor->SetEnable(true);
+}
+
+void Shoot::UpdateI6xRemote(
+    const FSi6XConfig::Output& rc,
+    bool run,
+    float dt)
+{
+    Init();
+
+    auto& state = I6xControl::GetState();
+    auto& booster = boost::Instance();
+    booster.Init();
+
+    const auto& sw = rc.switch_position;
+    const float vra =
+        I6xControl::Knob(rc.channel[FSi6XConfig::VRA]);
+
+    const bool single_mode =
+        sw[FSi6XConfig::SWC] == I6xControl::kUp;
+    const bool burst_mode =
+        sw[FSi6XConfig::SWC] == FSi6XConfig::SWITCH_MID;
+    const bool shoot_enable =
+        run &&
+        sw[FSi6XConfig::SWD] == I6xControl::kDown;
+
+    // 急停、D 拨杆关闭或切换 C 模式时，取消未完成的单发流程。
+    if (!run ||
+        !shoot_enable ||
+        sw[FSi6XConfig::SWC] != state.previous_c)
+    {
+        state.single_armed = false;
+        state.reached_end = false;
+        state.pending = false;
+        state.shooting = false;
+        state.previous_c = sw[FSi6XConfig::SWC];
+    }
+
+    // C 在上：VRA 起点 -> 终点 -> 起点，完成一次流程后请求单发。
+    if (shoot_enable && single_mode)
+    {
+        if (vra < 0.05f &&
+            !state.pending &&
+            !state.shooting)
+        {
+            if (state.reached_end)
+            {
+                state.pending = true;
+                state.reached_end = false;
+            }
+            else
+            {
+                state.single_armed = true;
+            }
+        }
+
+        if (state.single_armed &&
+            vra > 0.95f &&
+            !state.pending &&
+            !state.shooting)
+        {
+            state.reached_end = true;
+            state.single_armed = false;
+        }
+    }
+
+    // D 下位控制摩擦轮开关，和 C/VRA 拨弹模式分开。
+    SetEnable(shoot_enable);
+    SetTargetSpeed(
+        shoot_enable ? I6xControl::kWheelSpeed : 0.0f);
+    RunControl();
+
+    // 摩擦轮达到目标转速的 90% 后才允许拨弹。
+    const auto& speed = GetData();
+    const bool wheel_ready =
+        shoot_enable &&
+        IsEnabled() &&
+        std::fabs(std::fabs(speed.left_speed) -
+                  I6xControl::kWheelSpeed) <
+            I6xControl::kWheelSpeed * 0.1f &&
+        std::fabs(std::fabs(speed.right_speed) -
+                  I6xControl::kWheelSpeed) <
+            I6xControl::kWheelSpeed * 0.1f;
+
+    Shoot_Ctrl_Cmd_s fire{};
+    fire.load_mode = LOAD_STOP;
+    fire.shoot_mode = wheel_ready ? SHOOT_ON : SHOOT_OFF;
+    fire.friction_mode =
+        shoot_enable ? FRICTION_ON : FRICTION_OFF;
+    fire.fire_enable = wheel_ready;
+    fire.shoot_rate =
+        I6xControl::kBurstRotorSpeed /
+        boost::ONE_BULLET_ANGLE;
+
+    if (wheel_ready && booster.IsReady())
+    {
+        if (single_mode)
+        {
+            if (state.pending)
+            {
+                state.pending = false;
+                state.shooting = true;
+            }
+
+            // 保持单发命令直到拨弹盘到位。
+            if (state.shooting)
+                fire.load_mode = LOAD_1_BULLET;
+        }
+        else if (burst_mode)
+        {
+            // C 在中：不用 VRA 门控，按固定速度连续拨弹。
+            fire.load_mode = LOAD_BURSTFIRE;
+        }
+    }
+    else if (state.shooting)
+    {
+        state.shooting = false;
+    }
+
+    booster.SetCommand(fire);
+    booster.SetEnable(wheel_ready);
+    booster.RunControl(dt);
+
+    // 单发目标到位且拨弹盘停止后，结束本次单发。
+    const auto& feed = booster.GetData();
+    if (state.shooting &&
+        booster.IsReady() &&
+        std::fabs(feed.target_angle - feed.angle) < 0.1f &&
+        std::fabs(feed.speed) < 1.0f)
+    {
+        state.shooting = false;
+    }
+}
+
+void ShootI6xRemoteTaskStep()
+{
+    const auto& state = I6xControl::GetState();
+    Shoot::Instance().UpdateI6xRemote(state.rc, state.run, state.dt);
 }

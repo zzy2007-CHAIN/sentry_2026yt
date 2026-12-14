@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FS-i6X 遥控模块逐行讲解 · sentry_yt2026</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#ffffff; --ink:#1f2328; --ink-2:#59636e;
+    --line:#e3e6ea; --line-2:#eef0f3;
+    --accent:#0b5fbe; --accent-bg:#eaf2fd;
+    --warn:#9a5b00; --warn-bg:#fff6e5; --warn-line:#f0c07a;
+    --danger:#b42318; --danger-bg:#fdecea; --danger-line:#f0a9a3;
+    --code-bg:#f2f4f7; --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font-family:"Segoe UI","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+       font-size:15px;line-height:1.72;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:1080px;margin:0 auto;padding:44px 26px 90px}
+  header.hero{border-bottom:1px solid var(--line);padding-bottom:26px;margin-bottom:34px}
+  .kicker{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:650}
+  h1{font-size:30px;line-height:1.3;margin:10px 0 12px;letter-spacing:-.01em}
+  .sub{color:var(--ink-2);font-size:14.5px;max-width:78ch}
+  .meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+  .pill{font-size:12px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);color:var(--ink-2)}
+  .pill b{color:var(--ink);font-weight:600}
+  h2{font-size:21px;margin:52px 0 8px;padding-top:14px;border-top:1px solid var(--line);letter-spacing:-.005em}
+  h2 .idx{color:var(--accent);font-variant-numeric:tabular-nums;margin-right:9px;font-weight:700}
+  h3{font-size:16px;margin:30px 0 8px;color:var(--ink)}
+  h4{font-size:14px;margin:22px 0 6px;color:var(--ink-2);font-weight:650}
+  p{margin:9px 0}
+  .lead{color:var(--ink-2)}
+  code{font-family:var(--mono);font-size:.90em;background:var(--code-bg);
+       padding:1.5px 5px;border-radius:4px;border:1px solid var(--line-2);white-space:nowrap}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px 22px;margin:16px 0}
+  table{width:100%;border-collapse:collapse;margin:14px 0;background:var(--card);font-size:14px}
+  th,td{text-align:left;vertical-align:top;padding:9px 12px;border-bottom:1px solid var(--line-2)}
+  thead th{background:#fafbfc;border-bottom:1px solid var(--line);font-size:12.5px;
+           letter-spacing:.03em;color:var(--ink-2);font-weight:650;text-transform:uppercase}
+  .ln{width:52px;text-align:right;color:#9aa4af;font-family:var(--mono);font-size:12.5px;
+      font-variant-numeric:tabular-nums;user-select:all;white-space:nowrap}
+  .cd{width:44%;font-family:var(--mono);font-size:12.5px;line-height:1.62;
+      color:#0f2b46;white-space:pre-wrap;word-break:break-word}
+  tr.blank td{background:#fcfcfd;color:#b6bec8}
+  tr.blank .cd{color:#c3cad2;font-style:italic}
+  tr.hi td{background:var(--accent-bg)}
+  tr.warn td{background:var(--warn-bg)}
+  tr.bad td{background:var(--danger-bg)}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:4px;
+       margin-right:6px;vertical-align:1px;letter-spacing:.02em}
+  .t-key{background:#e8f0fe;color:#0b5fbe}
+  .t-hw{background:#eae7fb;color:#4b3ec4}
+  .t-proto{background:#e6f6ee;color:#0f7b4f}
+  .t-risk{background:#fdecea;color:#b42318}
+  .t-note{background:#f1f3f5;color:#4d5866}
+  .callout{border-left:3px solid var(--accent);background:var(--accent-bg);
+           padding:13px 18px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
+  .callout.warn{border-color:var(--warn-line);background:var(--warn-bg)}
+  .callout.danger{border-color:var(--danger-line);background:var(--danger-bg)}
+  .callout b{font-weight:650}
+  .flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:10px;margin:18px 0}
+  .node{flex:1 1 170px;background:var(--card);border:1px solid var(--line);border-radius:9px;padding:11px 13px}
+  .node .n-t{font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent);font-weight:700}
+  .node .n-b{font-size:13px;margin-top:5px;color:var(--ink-2);line-height:1.55}
+  .node .n-b code{font-size:11.5px}
+  .arrow{align-self:center;color:#b8c1cc;font-size:19px;padding:0 1px}
+  ul,ol{margin:9px 0;padding-left:22px}
+  li{margin:5px 0}
+  .toc{columns:2;column-gap:30px;font-size:14px}
+  .toc a{color:var(--ink);text-decoration:none;border-bottom:1px dotted #cfd6de}
+  .toc a:hover{color:var(--accent);border-color:var(--accent)}
+  footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);
+         color:#8b949e;font-size:12.5px}
+  .sev{display:inline-block;min-width:52px;text-align:center;font-size:11px;font-weight:700;
+       padding:1px 7px;border-radius:4px;margin-right:8px}
+  .sev-h{background:#fdecea;color:#b42318}
+  .sev-m{background:#fff6e5;color:#9a5b00}
+  .sev-l{background:#eef1f4;color:#59636e}
+  @media(max-width:760px){.toc{columns:1}.cd{width:auto}.ln{width:40px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="kicker">Code Walkthrough · modules/i6x</div>
+  <h1>FS-i6X 遥控接收模块 · 逐行源码讲解</h1>
+  <p class="sub">对象：<code>sentry_yt2026/modules/i6x/</code> 下全部源码。讲解按原始行号一一对应，覆盖类型定义、S.BUS 位域解包、ISR 回调链、单例构造与线程安全快照，并标注协议字段、硬件绑定与集成风险。</p>
+  <div class="meta">
+    <span class="pill">文件数 <b>2</b></span>
+    <span class="pill">总行数 <b>407</b></span>
+    <span class="pill">分析基线 <b>2026-11-27 11:06</b></span>
+    <span class="pill">目标平台 <b>STM32H723 + FreeRTOS</b></span>
+    <span class="pill">总线 <b>UART5 / S.BUS</b></span>
+    <span class="pill">代码状态 <b>新增未集成</b></span>
+  </div>
+</header>
+
+<div class="callout warn">
+<b>关于分析基线</b>：本次分析期间 <code>modules/i6x</code> 下的两个文件被持续编辑（11:04 改包含路径、11:05 改字段名）。为免结论漂移，本文档统一以 <b>2026-11-27 11:06</b> 的快照为准，副本存于 <code>.workbuddy/reports/snapshot/</code>（<code>i6x.hpp</code> 278 行 / <code>i6xconfig.hpp</code> 129 行）。若你后续又改动过，请以源文件为准，或让我按新快照重新生成。
+</div>
+
+<h2><span class="idx">01</span>文件清单与讲解顺序</h2>
+
+<p class="lead">该目录只有两个头文件，没有 <code>.cpp</code>：全部实现以 inline 形式写在类体内，属于「纯头文件模块」。因此不存在编译单元，任何 include 它的翻译单元都会各自实例化一份 <code>getInstance()</code> 的静态局部变量（C++ 保证同一程序内唯一，链接器合并）。</p>
+
+<table>
+  <thead><tr><th style="width:34px">序</th><th style="width:34%">文件</th><th style="width:70px">行数</th><th>职责</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>i6xconfig.hpp</code></td><td>129</td><td>纯声明：硬件句柄绑定、daemon 超时、S.BUS 协议常量、通道/拨杆枚举、四个 POD 结构体（Config / Attribute / Output / Dependency）。无任何可执行逻辑。</td></tr>
+    <tr><td>2</td><td><code>i6x.hpp</code></td><td>278</td><td>唯一类 <code>FSi6X</code>：单例入口、构造时注册串口与 daemon、ISR 侧帧校验与通道解包、任务侧加临界区取快照。</td></tr>
+  </tbody>
+</table>
+
+<p><b>讲解顺序</b>：先 <code>i6xconfig.hpp</code>（第 02 章），再 <code>i6x.hpp</code>（第 03 章）。理由是被包含者在前——<code>FSi6X</code> 的所有成员类型都来自 config 命名空间，先建立常量语义，后读解包算术才不会失去参照。</p>
+
+<h3>建议的阅读主线</h3>
+<div class="flow">
+  <div class="node"><div class="n-t">Layer 1 · 配置</div><div class="n-b"><code>i6xconfig.hpp</code><br>常量与 POD 布局</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">Layer 2 · 解包</div><div class="n-b"><code>_decodeChannel</code><br>11 bit 位域抽取</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">Layer 3 · 中断链</div><div class="n-b"><code>_usartRxCallback</code><br>校验 → 缓存 → 喂狗</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">Layer 4 · 任务侧</div><div class="n-b"><code>Receive()</code><br>临界区快照</div></div>
+</div>
+
+<h2><span class="idx">02</span>i6xconfig.hpp 逐行讲解</h2>
+
+<p class="lead">该文件不产生任何代码，只定义「契约」。阅读时的关键判断是：哪些常量是协议强制的（不可改），哪些是工程约定（可调）。下文用标签区分——<span class="tag t-proto">协议</span> 协议强制，<span class="tag t-hw">硬件</span> 硬件绑定，<span class="tag t-note">约定</span> 工程约定，<span class="tag t-risk">风险</span> 需注意。</p>
+
+<table>
+  <thead><tr><th style="width:52px">行</th><th style="width:44%">源码</th><th>含义与要点</th></tr></thead>
+  <tbody>
+    <tr><td class="ln">1</td><td class="cd">//</td><td>文件头注释起始行，无功能作用。</td></tr>
+    <tr><td class="ln">2</td><td class="cd">// Created by LENOVO on 2026/11/26.</td><td>创建记录。与 <code>i6x.hpp</code> 同日，git 状态为 <code>AM</code>（新增且已修改），说明该模块是本轮新写、尚未进入调用链。</td></tr>
+    <tr><td class="ln">3</td><td class="cd">//</td><td>注释收尾行。</td></tr>
+    <tr class="blank"><td class="ln">4</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">5</td><td class="cd">#ifndef SENTRY_YT2026_I6XCONFIG_HPP</td><td>头文件保护宏起点。宏名 = 工程名 + 文件名，避免与其他模块同名冲突。</td></tr>
+    <tr><td class="ln">6</td><td class="cd">#define SENTRY_YT2026_I6XCONFIG_HPP</td><td>定义保护宏。首次包含后即被置位，二次包含直接跳过整个文件，防止结构体重复定义。</td></tr>
+    <tr class="blank"><td class="ln">7</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">8</td><td class="cd">#include &lt;array&gt;</td><td>提供 <code>std::array</code>，用于 <code>Output::channel</code>、<code>Dependency::receive_channel</code> 等定长容器。选 <code>std::array</code> 而非 C 数组，是为了让它能整体赋值（<code>output.channel = dependency.receive_channel</code>）并在拷贝时保留长度信息。</td></tr>
+    <tr><td class="ln">9</td><td class="cd">#include &lt;cstdint&gt;</td><td>提供 <code>uint8_t</code>/<code>uint16_t</code>/<code>int16_t</code>/<code>uint32_t</code>。嵌入式必须用定宽整型：协议字段宽度是硬约束，不能依赖 <code>int</code> 的位宽。</td></tr>
+    <tr><td class="ln">10</td><td class="cd">#include &lt;optional&gt;</td><td>提供 <code>std::optional</code>，用于 <code>Dependency::fsi6x_daemon</code>——daemon 需要在构造函数体内延迟构造（先读配置、再建对象），<code>optional::emplace</code> 正好满足「就地构造、无需默认构造」。</td></tr>
+    <tr><td class="ln">11</td><td class="cd">#include "Daemon.h"</td><td>引入链路超时检测设施。<b>注意</b>：工程实际提供的是 <code>modules/daemon/Daemon.h</code>，其中类型名为 <code>DaemonInstance</code>、接口为 <code>Init()</code>/<code>Reload()</code>/<code>IsOnline()</code>（驼峰）。本模块却使用小写 <code>daemon</code> 与 <code>daemonConfigType</code>，两者不匹配，详见 04 章问题 1。</td></tr>
+    <tr><td class="ln">12</td><td class="cd">#include "bsp_usart.h"</td><td>引入 BSP 串口抽象层 <code>BSP/usart/bsp_usart.h</code>，其中定义 <code>USARTInstance</code>、<code>UsartTransmitMode</code> 及 <code>Register()</code>/<code>DispatchRxEvent()</code> 等接口。<b>注意</b>：该头文件提供的类型名是 <code>USARTInstance</code>，与本模块使用的 <code>usart</code>、<code>usartConfig::Config</code> 并不一致——此处包含的是「目标抽象层」，接口本身尚未落地（见 04 章问题 1）。</td></tr>
+    <tr class="blank"><td class="ln">13</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">14</td><td class="cd">extern "C"</td><td>开启 C 链接区块。作用：让区块内声明的函数按 C 规则命名（不做 name mangling），从而能链接到 C 编译器生成的符号。</td></tr>
+    <tr><td class="ln">15</td><td class="cd">{</td><td>区块开始。</td></tr>
+    <tr><td class="ln">16</td><td class="cd">#include "usart.h"</td><td>在 <code>extern &quot;C&quot;</code> 语境下引入 CubeMX 生成的 HAL 串口声明（<code>Core/Inc/usart.h</code>），提供 <code>UART_HandleTypeDef</code> 与 <code>extern UART_HandleTypeDef huart5;</code>。<b>澄清</b>：<code>usart.h</code> 自身第 24–25 行已含 <code>#ifdef __cplusplus / extern &quot;C&quot; {</code> 保护，故外层 <code>extern &quot;C&quot;</code> 冗余但无害，不存在链接风险。</td></tr>
+    <tr><td class="ln">17</td><td class="cd">}</td><td>区块结束。</td></tr>
+    <tr class="blank"><td class="ln">18</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">19</td><td class="cd">/**</td><td>Doxygen 块注释开始。</td></tr>
+    <tr><td class="ln">20</td><td class="cd"> * @brief FSi6x 配置和数据结构.</td><td>命名空间的定位声明。</td></tr>
+    <tr><td class="ln">21</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">22</td><td class="cd"> * 这里只放 FSi6x 模块自身需要的硬件绑定, S.BUS 协议常量和数据快照类型.</td><td><span class="tag t-key">设计</span> 明确职责边界：本文件<b>只做声明</b>，不放行为。这是「配置与实现分离」的典型写法——改端口/改超时只动此文件，不触碰解包逻辑。</td></tr>
+    <tr><td class="ln">23</td><td class="cd"> * 串口注册, daemon 构造和 S.BUS 解包流程在 FSi6X 类中完成.</td><td>与上句互补，指明行为归属 <code>i6x.hpp</code>。</td></tr>
+    <tr><td class="ln">24</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">25</td><td class="cd">namespace FSi6XConfig</td><td>命名空间开始。所有对外符号都在 <code>FSi6XConfig::</code> 下，避免与工程其他模块（DR16、motor 等）的全局名冲突。</td></tr>
+    <tr><td class="ln">26</td><td class="cd">{</td><td>命名空间体开始。</td></tr>
+    <tr class="blank"><td class="ln">27</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">28</td><td class="cd">	 * @brief FSi6x 使用的串口句柄.</td><td>说明该常量的用途。</td></tr>
+    <tr><td class="ln">29</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">30</td><td class="cd">	static constexpr auto FSI6X_USART_HANDLE = &amp;huart5;</td><td><span class="tag t-hw">硬件</span> 核心硬件绑定。<code>auto</code> 推导为 <code>UART_HandleTypeDef*</code>；<code>static constexpr</code> 使其具有内部链接、编译期求值、不占 RAM。取 <code>huart5</code> 地址，要求 <code>Core/Src/usart.c</code> 中该对象已定义（<code>UART_HandleTypeDef huart5;</code> 第 27 行）。<br><b>电气前提</b>：<code>MX_UART5_Init</code> 配置为 100000 bps、<code>UART_WORDLENGTH_9B</code>（8 数据 + 偶校验）、<code>UART_PARITY_EVEN</code>、<code>UART_MODE_RX</code>、<code>STOPBITS_1</code>——这正是 Futaba S.BUS 的帧格式要求。硬件层还需外部反相（S.BUS 为反相逻辑），属电路范畴。<br><span class="tag t-risk">风险</span> 同一 <code>huart5</code> 已被 <code>task/task.cpp:40</code> 的 <code>DR16_Init(&amp;huart5)</code> 占用。</td></tr>
+    <tr><td class="ln">31</td><td class="cd"></td><td>—</td></tr>
+    <tr class="blank"><td class="ln">32</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">33</td><td class="cd">	 * @brief FSi6x 默认 daemon 超时计数.</td><td>说明该常量含义。</td></tr>
+    <tr><td class="ln">34</td><td class="cd">	 *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">35</td><td class="cd">	 * 实际超时时间 = daemonTask 调用周期 * FSI6X_DAEMON_TIMEOUT.</td><td><span class="tag t-key">语义</span> 明确 140 是「计数」不是「毫秒」。<code>modules/daemon/Daemon.h</code> 的注释进一步说明其单位为 10 ms，即 140 × 10 ms = <b>1.4 s</b> 判定离线。这个值直接决定失控后多久上层能看到 <code>is_online == false</code>，是安全相关参数。</td></tr>
+    <tr><td class="ln">36</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">37</td><td class="cd">	static constexpr uint32_t FSI6X_DAEMON_TIMEOUT = 140U;</td><td>超时计数值。<code>U</code> 后缀保证无符号运算。1.4 s 对遥控链路属常规量级：过小会因偶发丢帧误判离线，过大会拉长失控响应。</td></tr>
+    <tr class="blank"><td class="ln">38</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">39</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">40</td><td class="cd">	 * @brief FSi6x 使用的 S.BUS 协议常量.</td><td>—</td></tr>
+    <tr><td class="ln">41</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">42</td><td class="cd">	struct SBUSProtocol</td><td><span class="tag t-key">设计</span> 用 <code>struct</code> 而非 <code>namespace</code> 收纳常量：既能写 <code>SBUSProtocol::FRAME_LEN</code>，又能在模板/类型语境中作为标签使用。该类无数据成员、无实例，纯常量作用域。</td></tr>
+    <tr><td class="ln">43</td><td class="cd">	{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">44</td><td class="cd">		static constexpr uint8_t FRAME_LEN		 = 25U;	  ///&lt; S.BUS 固定接收帧长.</td><td><span class="tag t-proto">协议</span> S.BUS 固定帧长 25 字节。此常量被复用于三处：DMA 期望接收长度（<code>rx_data_len</code>）、ISR 帧长校验、<code>std::span</code> 的编译期 Extent。三处必须一致，因此集中在常量里是对的。</td></tr>
+    <tr><td class="ln">45</td><td class="cd">		static constexpr uint8_t FRAME_HEAD		 = 0x0FU; ///&lt; S.BUS 帧头标志.</td><td><span class="tag t-proto">协议</span> 帧头字节 <code>0x0F</code>（二进制 0000 1111），S.BUS 帧第 0 字节固定值。</td></tr>
+    <tr><td class="ln">46</td><td class="cd">		static constexpr uint8_t FRAME_END		 = 0x00U; ///&lt; S.BUS 帧尾标志.</td><td><span class="tag t-proto">协议</span> 帧尾字节，S.BUS 第 24 字节固定 <code>0x00</code>。<b>注意</b>：帧尾是 0，因此「缓冲区全 0」与「合法帧」在帧尾检查上不可区分，安全性依赖帧头 0x0F 与后续范围校验共同把关。</td></tr>
+    <tr><td class="ln">47</td><td class="cd">		static constexpr uint8_t FLAG_FRAME_LOST = 0x04U; ///&lt; S.BUS 丢帧标志.</td><td><span class="tag t-proto">协议</span> 第 23 字节 bit2 = 丢帧标志（frame lost）。置位表示接收机侧检测到连续帧丢失。</td></tr>
+    <tr><td class="ln">48</td><td class="cd">		static constexpr uint8_t FLAG_FAIL_SAFE	 = 0x08U; ///&lt; S.BUS 失控保护标志.</td><td><span class="tag t-proto">协议</span> 第 23 字节 bit3 = 失控保护标志（fail safe）。置位表示接收机已进入失控保护、通道值不再反映摇杆实际位置。这两个标志被 ISR 视为「整帧作废」，见 <code>i6x.hpp:125-127</code>。</td></tr>
+    <tr class="blank"><td class="ln">49</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">50</td><td class="cd">		static constexpr uint8_t CHANNEL_NUM	 = 10U;	  ///&lt; 当前解包的原始通道数量.</td><td><span class="tag t-note">约定</span> 实际解包的原始通道数。<b>不是</b> S.BUS 的 16 通道上限，而是「本模块关心前 10 个」。此值决定 <code>raw_channel</code> 数组尺寸与循环上界，同时后 4 个（索引 6..9）被复用为拨杆来源——因此 10 = 6 路模拟 + 4 路拨杆，这个算术关系是全文件最易错处。</td></tr>
+    <tr><td class="ln">51</td><td class="cd">		static constexpr uint16_t CHANNEL_MIN	 = 172U;  ///&lt; S.BUS 通道原始值下限.</td><td><span class="tag t-proto">协议</span> 11 bit 原始值下限，对应行程 −100%。</td></tr>
+    <tr><td class="ln">52</td><td class="cd">		static constexpr uint16_t CHANNEL_CENTER = 1024U; ///&lt; S.BUS 通道中心值.</td><td><span class="tag t-proto">协议</span> 中点值，对应 1.5 ms 脉宽与 0 偏移。既做摇杆零点，也做二档开关阈值、三档边界计算基准。</td></tr>
+    <tr><td class="ln">53</td><td class="cd">		static constexpr uint16_t CHANNEL_MAX	 = 1811U; ///&lt; S.BUS 通道原始值上限.</td><td><span class="tag t-proto">协议</span> 上限，对应 +100%。<span class="tag t-risk">注意</span> 以 1024 为心并不对称：下侧跨度 852、上侧跨度 787。<code>i6x.hpp:142</code> 减去中心后得到 <code>[-852, +787]</code>，若上层按对称量程归一化，正负行程增益会差约 8%。</td></tr>
+    <tr><td class="ln">54</td><td class="cd">	};</td><td>结构体结束。末尾分号是 C++ 类定义的语法要求。</td></tr>
+    <tr class="blank"><td class="ln">55</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">56</td><td class="cd">	enum Channel : uint8_t</td><td>通道索引枚举，底层类型 <code>uint8_t</code>（省 RAM、可安全与 <code>uint8_t</code> 互转）。非 <code>enum class</code>，因此可隐式转整型用于数组下标——这正是设计意图（<code>dependency.receive_channel[i]</code> 与 <code>raw_channel[FSi6XConfig::SWA]</code> 都依赖此特性）。</td></tr>
+    <tr><td class="ln">57</td><td class="cd">	{</td><td>枚举体开始。</td></tr>
+    <tr><td class="ln">58</td><td class="cd">		RIGHT_X,</td><td>值 0。右摇杆 X 轴（横滚）。</td></tr>
+    <tr><td class="ln">59</td><td class="cd">		RIGHT_Y,</td><td>值 1。右摇杆 Y 轴（俯仰）。</td></tr>
+    <tr><td class="ln">60</td><td class="cd">		LEFT_Y,</td><td>值 2。左摇杆 Y 轴（油门）。<span class="tag t-risk">注意</span> 顺序是 <code>LEFT_Y</code> 在 <code>LEFT_X</code> 之前——不是常见的 X→Y 排列。与 <code>Output</code> 注释「channel[0..3] = 右X/右Y/左X/左Y」对照可发现：<b>注释写的是「左X/Y」，代码是 LEFT_Y 在左X 前</b>，两者顺序描述不一致，属文档瑕疵，实际以枚举值为准。</td></tr>
+    <tr><td class="ln">61</td><td class="cd">		LEFT_X,</td><td>值 3。左摇杆 X 轴（偏航）。</td></tr>
+    <tr><td class="ln">62</td><td class="cd">		VRA,</td><td>值 4。旋钮 A。<b>依赖遥控器通道分配</b>：代码假定 S.BUS 第 5 通道（索引 4）接 VRA。</td></tr>
+    <tr><td class="ln">63</td><td class="cd">		VRB,</td><td>值 5。旋钮 B，假定为第 6 通道。</td></tr>
+    <tr><td class="ln">64</td><td class="cd">		ANALOG_CHANNEL_NUM,</td><td>值 6。<b>兼作数组长度常量</b>（enum hack）。它既表示「模拟通道数量 = 6」，又作为 <code>std::array&lt;int16_t, 6&gt;</code> 的尺寸参数。好处是不必另建 <code>constexpr</code>；代价是这个枚举成员不能当有效通道名使用。</td></tr>
+    <tr><td class="ln">65</td><td class="cd">	};</td><td>枚举结束。</td></tr>
+    <tr class="blank"><td class="ln">66</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">67</td><td class="cd">	enum Switch : uint8_t</td><td>拨杆索引枚举，同样用 <code>uint8_t</code> 底层类型。</td></tr>
+    <tr><td class="ln">68</td><td class="cd">	{</td><td>枚举体开始。</td></tr>
+    <tr><td class="ln">69</td><td class="cd">		SWA,</td><td>值 0。对应 S.BUS 第 7 通道（索引 6）。</td></tr>
+    <tr><td class="ln">70</td><td class="cd">		SWB,</td><td>值 1。第 8 通道（索引 7）。</td></tr>
+    <tr><td class="ln">71</td><td class="cd">		SWC,</td><td>值 2。第 9 通道（索引 8）。唯一按三档解析的拨杆。</td></tr>
+    <tr><td class="ln">72</td><td class="cd">		SWD,</td><td>值 3。第 10 通道（索引 9）。</td></tr>
+    <tr><td class="ln">73</td><td class="cd">		SWITCH_NUM,</td><td>值 4。兼作 <code>switch_position</code> 数组长度。</td></tr>
+    <tr><td class="ln">74</td><td class="cd">	};</td><td>枚举结束。</td></tr>
+    <tr class="blank"><td class="ln">75</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">76</td><td class="cd">	enum SwitchPosition : uint8_t</td><td>档位值枚举。取值被直接写进 <code>std::array&lt;uint8_t, 4&gt;</code>，因此这里刻意不用 <code>enum class</code>（避免每次都要 <code>static_cast</code>）。</td></tr>
+    <tr><td class="ln">77</td><td class="cd">	{</td><td>枚举体开始。</td></tr>
+    <tr><td class="ln">78</td><td class="cd">		SWITCH_LOW,</td><td>值 0。低位。<b>关键：这也是 <code>Output{}</code> 全零初始化的默认值</b>，即链路离线时四路拨杆全部报告为 LOW。</td></tr>
+    <tr><td class="ln">79</td><td class="cd">		SWITCH_MID,</td><td>值 1。中位。仅 <code>SWC</code> 可能返回此值。</td></tr>
+    <tr><td class="ln">80</td><td class="cd">		SWITCH_HIGH,</td><td>值 2。高位。</td></tr>
+    <tr><td class="ln">81</td><td class="cd">	};</td><td>枚举结束。</td></tr>
+    <tr class="blank"><td class="ln">82</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">83</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">84</td><td class="cd">	 * @brief FSi6x 构造配置.</td><td>—</td></tr>
+    <tr><td class="ln">85</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">86</td><td class="cd">	struct Config</td><td>构造参数聚合体。设计意图：把「绑定哪个串口、超时多少」从类内部抽出，使 <code>FSi6X</code> 可被多实例化（理论上一台机器人可挂两个接收机做冗余），而 <code>getInstance()</code> 只是默认绑定的便捷入口。</td></tr>
+    <tr><td class="ln">87</td><td class="cd">	{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">88</td><td class="cd">		UART_HandleTypeDef *uart_instance{}; ///&lt; 绑定到 FSi6x 接收机的串口句柄.</td><td>串口句柄指针，默认 <code>nullptr</code>。这里直接用 HAL 的 <code>UART_HandleTypeDef</code>，不再经过自定义别名，是最直接的绑定方式。<code>{}</code> 零初始化保证未配置时不会拿到野指针。<br><b>命名注意</b>：本字段名为 <code>uart_instance</code>，而 <code>i6x.hpp:176</code> 仍写作 <code>attribute.usart_instance</code>，两者不一致（见 04 章问题 1）。</td></tr>
+    <tr><td class="ln">89</td><td class="cd">		uint32_t daemon_count{};				 ///&lt; daemon 超时计数.</td><td>daemon 超时计数，默认 0。传给 daemon 时若为 0，Daemon 侧会替换为默认 100（见 <code>Daemon.h:25</code> 的 <code>(reload_count == 0) ? 100 : reload_count</code>）。</td></tr>
+    <tr><td class="ln">90</td><td class="cd">	};</td><td>结构体结束。</td></tr>
+    <tr class="blank"><td class="ln">91</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">92</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">93</td><td class="cd">	 * @brief FSi6x 实例的持久属性.</td><td>—</td></tr>
+    <tr><td class="ln">94</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">95</td><td class="cd">	struct Attribute</td><td>运行期持久属性。<b>字段与 <code>Config</code> 逐字相同</b>，属于冗余设计：<code>Config</code> 是「传入的参数」，<code>Attribute</code> 是「留存下来的副本」。实际在 <code>i6x.hpp:177-178</code> 写入后<b>再无任何读取</b>，是只写字段。</td></tr>
+    <tr><td class="ln">96</td><td class="cd">	{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">97</td><td class="cd">		UART_HandleTypeDef *uart_instance{}; ///&lt; 绑定到 FSi6x 接收机的串口句柄.</td><td>句柄副本，存于 <code>_instance.attribute</code>。类型与 <code>Config</code> 一致，均为 <code>UART_HandleTypeDef*</code>。不参与运行逻辑，仅便于调试器查看「这台实例绑的是哪个串口」。</td></tr>
+    <tr><td class="ln">98</td><td class="cd">		uint32_t daemon_count{};				 ///&lt; daemon 超时计数.</td><td>超时计数副本，同样只写不读。</td></tr>
+    <tr><td class="ln">99</td><td class="cd">	};</td><td>结构体结束。</td></tr>
+    <tr class="blank"><td class="ln">100</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">101</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">102</td><td class="cd">	 * @brief 提供给上层任务使用的 FSi6x 数据快照.</td><td><b>快照</b>是关键字：<code>Receive()</code> 返回的是「某一时刻的完整副本」，而非指向内部缓存的引用。这样上层拿到数据后不受 ISR 改写影响。</td></tr>
+    <tr><td class="ln">103</td><td class="cd">	 *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">104</td><td class="cd">	 * channel[0] 至 channel[3] 分别对应右摇杆 X/Y 和左摇杆 X/Y.</td><td>语义映射说明。<b>与第 60 行的枚举顺序存在表述冲突</b>（见 60 行解析），以代码为准。</td></tr>
+    <tr><td class="ln">105</td><td class="cd">	 * channel[4] 和 channel[5] 分别对应 VRA 和 VRB.</td><td>旋钮位置。单位是「相对中心的原始码值」，范围约 −852..+787。</td></tr>
+    <tr><td class="ln">106</td><td class="cd">	 * switch_position[0] 至 switch_position[3] 分别对应 SWA 至 SWD.</td><td>拨杆映射。</td></tr>
+    <tr><td class="ln">107</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">108</td><td class="cd">	struct Output</td><td>对外输出结构体。整个类只有这一个类型会跨模块传递，因此它必须是可平凡拷贝的 POD——成员全是 <code>std::array</code> 与 <code>bool</code>，满足。</td></tr>
+    <tr><td class="ln">109</td><td class="cd">	{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">110</td><td class="cd">		std::array&lt;int16_t, ANALOG_CHANNEL_NUM&gt; channel{}; ///&lt; 已减去中心偏移的模拟通道值.</td><td>6 路模拟量，<b>已减中心</b>的带符号偏移。用 <code>int16_t</code> 而非 <code>uint16_t</code>：幅度只需 ±852，16 位有符号足够且便于上层直接做 PID 误差。内存 12 字节。<code>{}</code> 保证零初始化 → 离线时摇杆读数为 0（等价回中）。</td></tr>
+    <tr><td class="ln">111</td><td class="cd">		std::array&lt;uint8_t, SWITCH_NUM&gt; switch_position{}; ///&lt; 拨杆档位值.</td><td>4 路档位，取值 0/1/2。用 <code>uint8_t</code> 而非枚举类型：便于直接与整数比较、便于 <code>= {}</code> 整体清零。4 字节。</td></tr>
+    <tr><td class="ln">112</td><td class="cd">		bool is_online{};								   ///&lt; 本次快照对应的链路在线状态.</td><td>该快照对应的链路状态。<b>为什么不复用 <code>isOnline()</code></b>：两次调用之间存在时间窗，链路可能在中间翻转，导致「数据来自在线时刻、状态取自离线时刻」的不一致。<code>Receive()</code> 在<b>同一临界区内</b>同时采样数据与状态，把一致性固化进快照。</td></tr>
+    <tr><td class="ln">113</td><td class="cd">	};</td><td>结构体结束。整体尺寸：12 + 4 + 1 + 3(padding) = 20 字节，可单次 <code>memcpy</code> 级别拷贝。</td></tr>
+    <tr class="blank"><td class="ln">114</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">115</td><td class="cd">	/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">116</td><td class="cd">	 * @brief FSi6x 运行时依赖和中断侧状态.</td><td><b>双重身份</b>：既是「依赖」（BSP 串口实例、daemon），又是「ISR 写 / 任务读的共享缓存」。这个混合是并发设计的核心，也是全模块唯一存在数据竞争风险的地方。</td></tr>
+    <tr><td class="ln">117</td><td class="cd">	 */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">118</td><td class="cd">	struct Dependency</td><td>运行时状态聚合体。</td></tr>
+    <tr><td class="ln">119</td><td class="cd">	{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">120</td><td class="cd">		UART_HandleTypeDef *uart_instance{}; ///&lt; BSP 串口实例.</td><td>持有 HAL 串口句柄，与 <code>Config</code>/<code>Attribute</code> 同一类型。<b>注意语义</b>：<code>i6x.hpp:194</code> 把 <code>usart::Register()</code> 的返回值赋给本字段，而 <code>Register()</code> 返回的是 BSP 实例指针而非 HAL 句柄，类型不匹配（见 04 章问题 1）。此字段写入后未被读取。</td></tr>
+    <tr><td class="ln">121</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">122</td><td class="cd">		std::array&lt;int16_t, ANALOG_CHANNEL_NUM&gt; receive_channel{}; ///&lt; ISR 解析后的模拟通道缓存.</td><td><b>ISR 写、任务读</b>的模拟量缓存。写点在 <code>i6x.hpp:141</code>，读点在 <code>i6x.hpp:244</code>，两侧被临界区隔开。注意它存的是<b>已减中心</b>的值，与 <code>Output::channel</code> 同构，因此拷贝是直接赋值、无二次换算。</td></tr>
+    <tr><td class="ln">123</td><td class="cd">		std::array&lt;uint8_t, SWITCH_NUM&gt; receive_switch_position{}; ///&lt; ISR 解析后的拨杆缓存.</td><td>拨杆缓存，写点 <code>i6x.hpp:145-148</code>，读点 <code>i6x.hpp:245</code>。</td></tr>
+    <tr><td class="ln">124</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">125</td><td class="cd">		std::optional&lt;daemon&gt; fsi6x_daemon{}; ///&lt; 链路在线检测器.</td><td><span class="tag t-key">关键</span> 用 <code>optional</code> 包裹的三个原因：(1) <code>daemon</code> 无合适默认构造，必须先有 <code>daemonConfigType</code> 才能建；(2) 构造发生在 <code>FSi6X</code> 构造体内，晚于成员初始化列表；(3) <code>optional</code> 让「是否已构造」可查询（<code>has_value()</code>，见 <code>i6x.hpp:271</code>）。<br>默认 <code>{}</code> 即 <code>nullopt</code>，因此 <code>isOnline()</code> 在构造完成前调用会安全返回 false 而非解引用空指针。</td></tr>
+    <tr><td class="ln">126</td><td class="cd">	};</td><td>结构体结束。</td></tr>
+    <tr><td class="ln">127</td><td class="cd">} // namespace FSi6XConfig</td><td>命名空间闭合。行尾注释标明归属，便于长文件中定位。</td></tr>
+    <tr class="blank"><td class="ln">128</td><td class="cd"></td><td>—</td></tr>
+    <tr><td class="ln">129</td><td class="cd">#endif //SENTRY_YT2026_I6XCONFIG_HPP</td><td>头文件保护结束，注释回指第 5 行的宏名，便于核对配对。</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+<b>本节小结</b>：<code>i6xconfig.hpp</code> 的信息密度集中在两处——第 44~53 行的协议常量表（决定解包正确性），以及第 50 行 <code>CHANNEL_NUM = 10</code> 这个「6 模拟 + 4 拨杆」的隐含算术。其余均为 POD 布局描述。
+</div>
+
+<h2><span class="idx">03</span>i6x.hpp 逐行讲解</h2>
+
+<p class="lead">该文件是模块的全部行为所在。为便于对照，按四个逻辑段拆表，<b>行号连续、不跳号</b>：3.1 类骨架与成员布局（1–45），3.2 位域解包（46–93），3.3 中断回调与构造（94–201），3.4 公开接口（202–278）。</p>
+
+<h3>3.1 文件头、类骨架与成员布局（第 1–45 行）</h3>
+
+<table>
+  <thead><tr><th style="width:52px">行</th><th style="width:44%">源码</th><th>含义与要点</th></tr></thead>
+  <tbody>
+    <tr><td class="ln">1</td><td class="cd">//</td><td>文件头注释起始。</td></tr>
+    <tr><td class="ln">2</td><td class="cd">// Created by LENOVO on 2026/11/26.</td><td>创建日期，与 config 同日。</td></tr>
+    <tr><td class="ln">3</td><td class="cd">//</td><td>注释收尾。</td></tr>
+    
+    <tr><td class="ln">4</td><td class="cd">#ifndef SENTRY_YT2026_I6X_HPP</td><td>保护宏起点。注意与 config 的宏名不同（<code>_I6X_HPP</code> vs <code>_I6XCONFIG_HPP</code>），两者可共存。</td></tr>
+    <tr><td class="ln">5</td><td class="cd">#define SENTRY_YT2026_I6X_HPP</td><td>置位保护宏。</td></tr>
+    <tr class="blank"><td class="ln">6</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">7</td><td class="cd">#include &lt;array&gt;</td><td>用于 ISR 内第 128 行的 <code>raw_channel</code> 局部数组。</td></tr>
+    <tr><td class="ln">8</td><td class="cd">#include &lt;span&gt;</td><td><span class="tag t-key">关键</span> <code>std::span</code> 是 C++20 引入的「非拥有视图」。此处用<b>定长</b>形式 <code>span&lt;const uint8_t, 25&gt;</code>，把「必须 25 字节」这一约束编码进类型系统——<code>_decodeChannel</code> 内部因此可以完全省略边界检查，而不会越界。</td></tr>
+    <tr><td class="ln">9</td><td class="cd">#include "Daemon.h"</td><td>提供 daemon 类型（同 config 第 11 行的接口不匹配问题）。</td></tr>
+    <tr><td class="ln">10</td><td class="cd">#include "i6xconfig.hpp"</td><td>引入全部常量与 POD 定义。<b>顺序正确</b>：必须先于使用处（第 31-33 行）包含。</td></tr>
+    <tr class="blank"><td class="ln">11</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">12</td><td class="cd">extern "C"</td><td>开启 C 链接区块。<b>这一次是必要且有效的</b>——与 config 第 16 行的无效包含不同，这里首次包含 FreeRTOS 头文件，保护宏尚未置位，C 链接限定真正生效。</td></tr>
+    <tr><td class="ln">13</td><td class="cd">{</td><td>区块开始。</td></tr>
+    <tr><td class="ln">14</td><td class="cd">#include "FreeRTOS.h"</td><td>FreeRTOS 主头文件。真正需要的是它间接引入的 <code>portmacro.h</code>，后者定义 <code>taskENTER_CRITICAL()</code> / <code>taskEXIT_CRITICAL()</code> 宏（第 239/255/268/273 行使用）。</td></tr>
+    <tr><td class="ln">15</td><td class="cd">#include "task.h"</td><td>任务 API 头。此文件实际未直接调用任何 <code>xTask*</code> 函数，属「为临界区宏的完整语义而包含」。</td></tr>
+    <tr><td class="ln">16</td><td class="cd">}</td><td>区块结束。</td></tr>
+    <tr class="blank"><td class="ln">17</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">18</td><td class="cd">/**</td><td>类级 Doxygen 注释开始。</td></tr>
+    <tr><td class="ln">19</td><td class="cd"> * @brief FSi6x S.BUS 遥控接收模块.</td><td>模块定位。</td></tr>
+    <tr><td class="ln">20</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">21</td><td class="cd"> * 数据流:</td><td>—</td></tr>
+    <tr><td class="ln">22</td><td class="cd"> * USART RX callback -&gt; Dependency 接收缓存 -&gt; Receive() -&gt; Output.</td><td><span class="tag t-key">核心</span> 四段式数据流，是全模块的阅读地图：<br>① <code>_usartRxCallback</code>（ISR 上下文）<br>② 写入 <code>_instance.dependency.receive_*</code>（共享缓存）<br>③ <code>Receive()</code>（任务上下文，加临界区）<br>④ 返回 <code>Output</code> 值副本<br>跨上下文的边界只有两处：ISR→缓存（写）、缓存→任务（读）。</td></tr>
+    <tr><td class="ln">23</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">24</td><td class="cd"> * @note isOnline() 只表示最近是否收到合法 S.BUS 帧, 不表示遥控输入处于安全状态.</td><td><span class="tag t-risk">安全语义</span> 极为重要的一句。<code>isOnline()</code> 回答的是<b>链路问题</b>（「对端还在发吗」），不是<b>操作问题</b>（「当前摇杆位置是否安全」）。链路正常但摇杆推到底，同样 <code>is_online == true</code>。上层若把它当「安全信号」使用，属误用。</td></tr>
+    <tr><td class="ln">25</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">26</td><td class="cd">class FSi6X</td><td>类定义开始。<code>class</code> 默认成员私有——这是本类「构造/析构/全部实现均私有，仅暴露 4 个公开接口」的语法基础（第 202 行的 <code>public:</code> 之前全部私有）。</td></tr>
+    <tr><td class="ln">27</td><td class="cd">{</td><td>类体开始。</td></tr>
+    <tr><td class="ln">28</td><td class="cd">/*----------------------------------------持久对象----------------------------------------*/</td><td>分节注释，纯排版用途，便于在长类中定位。</td></tr>
+    <tr><td class="ln">29</td><td class="cd">struct Instance</td><td><span class="tag t-key">设计</span> 把三块状态打包为<b>单一成员</b>。收益有三：(1) <code>Instance _instance{};</code> 一行完成全部零初始化；(2) ISR 中只需一个基址 <code>&amp;fsi6x_instance-&gt;_instance</code> 即可访问全部字段，指令更少；(3) 三个子结构在内存中连续，调试器可一屏看全。</td></tr>
+    <tr><td class="ln">30</td><td class="cd">{</td><td>结构体体开始。</td></tr>
+    <tr><td class="ln">31</td><td class="cd">FSi6XConfig::Attribute attribute{}; ///&lt; 构造配置的持久属性.</td><td>持久属性（句柄、超时计数的副本）。<b>只写不读</b>，见 config 第 95 行解析。</td></tr>
+    <tr><td class="ln">32</td><td class="cd">FSi6XConfig::Dependency dependency{}; ///&lt; BSP 依赖和运行状态.</td><td>BSP 依赖 + ISR 侧共享缓存。这是唯一被并发访问的子结构。</td></tr>
+    <tr><td class="ln">33</td><td class="cd">FSi6XConfig::Output output{}; ///&lt; 上层读取的遥控器数据.</td><td>上一次 <code>Receive()</code> 生成的快照缓存。<code>Receive()</code> 每次读改写它，因此它是<b>可变的成员</b>，这也解释了为何 <code>Receive()</code> 不是 <code>const</code> 成员函数。</td></tr>
+    <tr><td class="ln">34</td><td class="cd">};</td><td>结构体结束。</td></tr>
+    <tr class="blank"><td class="ln">35</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">36</td><td class="cd">Instance _instance{};</td><td>唯一数据成员，值初始化。<b>存储期</b>：因 <code>getInstance()</code> 内是 <code>static</code> 局部变量，它落在 <code>.bss</code>，不占栈。<b>尺寸</b>：Attribute(8) + Dependency(约 44，含 <code>optional&lt;daemon&gt;</code>) + Output(20)，合计约 70 字节量级——可忽略。</td></tr>
+    
+    <tr class="blank"><td class="ln">37</td><td class="cd">(空行)</td><td>—</td></tr><tr><td class="ln">38</td><td class="cd">/*----------------------------------------私有方法----------------------------------------*/</td><td>分节注释。</td></tr>
+    <tr><td class="ln">39</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">40</td><td class="cd"> * @brief 解包指定 S.BUS 原始通道.</td><td>—</td></tr>
+    <tr><td class="ln">41</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">42</td><td class="cd"> * @param frame 已通过帧长校验的完整 S.BUS 帧.</td><td><b>前置条件</b>由调用方保证——函数内部不做任何长度检查。</td></tr>
+    <tr><td class="ln">43</td><td class="cd"> * @param channel 原始通道编号.</td><td>0 基索引，非 S.BUS 文档中的 1 基通道号。</td></tr>
+    <tr><td class="ln">44</td><td class="cd"> * @return 通道的 11 bit 原始值.</td><td>返回值范围 0..2047，未经范围校验。</td></tr>
+    <tr><td class="ln">45</td><td class="cd"> */</td><td>注释结束。</td></tr>
+  </tbody>
+</table>
+
+<h3>3.2 位域解包（第 46–93 行）</h3>
+
+<p class="lead">这一段是全模块技术含量最高的部分。S.BUS 把 16 个通道各 11 bit <b>紧密打包</b>进第 1–22 字节，通道边界不与字节边界对齐，因此必须用「拼 3 字节 → 移位 → 掩码」的通用解包法。</p>
+
+<table>
+  <thead><tr><th style="width:52px">行</th><th style="width:44%">源码</th><th>含义与要点</th></tr></thead>
+  <tbody>
+    <tr><td class="ln">46</td><td class="cd">[[nodiscard]] static uint16_t _decodeChannel(</td><td><span class="tag t-key">关键</span> 三个限定：<code>[[nodiscard]]</code> 防止调用方忽略返回值（纯函数忽略返回值必是 bug）；<code>static</code> 使其无 <code>this</code>、可在 ISR 中直接调用、不触碰成员；返回 <code>uint16_t</code> 容纳 11 bit。</td></tr>
+    <tr><td class="ln">47</td><td class="cd">	const std::span&lt;const uint8_t, FSi6XConfig::SBUSProtocol::FRAME_LEN&gt; frame,</td><td>定长 span 作形参。<b>按值传递</b>是正确的——span 本身只有「指针 + 长度」两个机器字，且定长版本连长度都不存，仅一个指针（8 字节），比传引用更高效。<code>const uint8_t</code> 保证不写入帧缓冲。</td></tr>
+    <tr><td class="ln">48</td><td class="cd">	const uint8_t channel)</td><td>通道号，0 基。</td></tr>
+    <tr><td class="ln">49</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">50</td><td class="cd">	const uint32_t bit_offset = static_cast&lt;uint32_t&gt;(channel) * 11U;</td><td><span class="tag t-proto">协议</span> 通道 <code>n</code> 的起始<b>比特</b>偏移 = <code>n × 11</code>。先转 <code>uint32_t</code> 再乘，避免 <code>uint8_t</code> 提升后仍按 8 位截断（虽然整型提升会自动到 <code>int</code>，显式转换是防御性写法）。最大 <code>channel=9</code> → 偏移 99 bit。</td></tr>
+    <tr><td class="ln">51</td><td class="cd">	const uint8_t byte_index = 1U + static_cast&lt;uint8_t&gt;(bit_offset &gt;&gt; 3U);</td><td><span class="tag t-proto">协议</span> <code>&gt;&gt;3</code> 即除 8，把比特偏移换成字节偏移；<b><code>+1</code> 跳过第 0 字节的帧头</b>。这是最容易漏的一步——漏掉就会整体错位一字节。最大值得 <code>1 + 12 = 13</code>。</td></tr>
+    <tr><td class="ln">52</td><td class="cd">	const uint8_t shift = static_cast&lt;uint8_t&gt;(bit_offset &amp; 0x07U);</td><td>帧内<b>比特</b>偏移（0..7），即该通道起始位在 <code>frame[byte_index]</code> 中的位置。<code>&amp; 0x07</code> 等价于 <code>% 8</code>。</td></tr>
+    <tr><td class="ln">53</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">54</td><td class="cd">	const uint32_t packed = static_cast&lt;uint32_t&gt;(frame[byte_index]) | (static_cast&lt;uint32_t&gt;(frame[byte_index + 1U]) &lt;&lt; 8U) | (static_cast&lt;uint32_t&gt;(frame[byte_index + 2U]) &lt;&lt; 16U);</td><td><span class="tag t-key">关键</span> 把连续 3 字节拼成 24 bit 小端整数，作为「滑动窗口」。<br><b>为何必须 3 字节</b>：11 bit 跨字节时最多触及 3 个字节——当 <code>shift &gt; 5</code> 时，剩余位宽 <code>8 - shift &lt; 5</code>，加上下一字节 8 位仍不足 11，必须再借第 3 字节。窗口取 24 bit 是充分且最小的下界（<code>shift_max=7</code> 时 7+11=18 ≤ 24）。<br><b>越界安全性</b>：<code>channel=9</code> → <code>byte_index=13</code>，读取下标 13/14/15，全部 &lt; 25。若把 <code>CHANNEL_NUM</code> 调到 16，索引 15 会读 21/22/23，仍安全；但索引 16 将读 24/25/26，<b>越界 2 字节</b>。<br><b>移位顺序</b>：先 <code>&lt;&lt;8</code> 后 <code>&lt;&lt;16</code>，即小端序，与 S.BUS 传输顺序一致。</td></tr>
+    <tr><td class="ln">55</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">56</td><td class="cd">	return static_cast&lt;uint16_t&gt;((packed &gt;&gt; shift) &amp; 0x07FFU);</td><td><span class="tag t-proto">协议</span> 右移对齐到通道起始位，再 <code>&amp; 0x7FF</code>（<code>0b0000_0111_1111_1111</code>）取出低 11 bit，截断为 <code>uint16_t</code>。<b>掩码 0x07FF 是 11 bit 的完整范围（0..2047）</b>，与第 50 行的 ×11 严格对应。</td></tr>
+    <tr><td class="ln">57</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr class="blank"><td class="ln">58</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">59</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">60</td><td class="cd"> * @brief 将原始通道值转换为二档拨杆位置.</td><td>—</td></tr>
+    <tr><td class="ln">61</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">62</td><td class="cd"> * @param raw_value S.BUS 原始通道值.</td><td>—</td></tr>
+    <tr><td class="ln">63</td><td class="cd"> * @return 二档拨杆位置.</td><td>返回 <code>SWITCH_LOW</code>(0) 或 <code>SWITCH_HIGH</code>(2)，永不返回 <code>MID</code>。</td></tr>
+    <tr><td class="ln">64</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">65</td><td class="cd">[[nodiscard]] static uint8_t _decodeTwoPosition(const uint16_t raw_value)</td><td>二档解码。返回 <code>uint8_t</code> 而非枚举类型，是为了能直接写入 <code>std::array&lt;uint8_t,4&gt;</code>（避免 <code>static_cast</code> 噪音）。</td></tr>
+    <tr><td class="ln">66</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">67</td><td class="cd">	return raw_value &lt; FSi6XConfig::SBUSProtocol::CHANNEL_CENTER</td><td>单一阈值判定，阈值 = 1024。逻辑上等价于「小于中点即低位」。</td></tr>
+    <tr><td class="ln">68</td><td class="cd">			   ? FSi6XConfig::SWITCH_LOW</td><td>真分支：LOW(0)。注意物理上二档开关输出通常是 172 或 1811，距 1024 很远，正常不会落在阈值附近。</td></tr>
+    <tr><td class="ln">69</td><td class="cd">			   : FSi6XConfig::SWITCH_HIGH;</td><td>假分支：HIGH(2)。<span class="tag t-risk">注意</span> 判定无<b>迟滞</b>，若通道值因抖动在 1024 附近徘徊（例如该通道实际接了旋钮），档位会高频翻转，上层需自行做去抖或改用模拟量。</td></tr>
+    <tr><td class="ln">70</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr class="blank"><td class="ln">71</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">72</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">73</td><td class="cd"> * @brief 将原始通道值转换为三档拨杆位置.</td><td>—</td></tr>
+    <tr><td class="ln">74</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">75</td><td class="cd"> * @param raw_value S.BUS 原始通道值.</td><td>—</td></tr>
+    <tr><td class="ln">76</td><td class="cd"> * @return 三档拨杆位置.</td><td>可返回 LOW(0) / MID(1) / HIGH(2)。</td></tr>
+    <tr><td class="ln">77</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">78</td><td class="cd">[[nodiscard]] static uint8_t _decodeThreePosition(const uint16_t raw_value)</td><td>三档解码。</td></tr>
+    <tr><td class="ln">79</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">80</td><td class="cd">	constexpr uint16_t low_boundary =</td><td><span class="tag t-key">关键</span> <code>constexpr</code> 局部常量——在<b>编译期</b>求值，不占运行时指令。若写成 <code>const</code>，GCC 在 <code>-O0</code>（Debug 构建）下通常也会折叠，但 <code>constexpr</code> 是语义保证。</td></tr>
+    <tr><td class="ln">81</td><td class="cd">		(FSi6XConfig::SBUSProtocol::CHANNEL_MIN + FSi6XConfig::SBUSProtocol::CHANNEL_CENTER) / 2U;</td><td>低边界 = (172 + 1024) / 2 = <b>598</b>。即行程下段的几何中点，作为 LOW 与 MID 的分界。</td></tr>
+    <tr><td class="ln">82</td><td class="cd">	constexpr uint16_t high_boundary =</td><td>高边界声明。</td></tr>
+    <tr><td class="ln">83</td><td class="cd">		(FSi6XConfig::SBUSProtocol::CHANNEL_CENTER + FSi6XConfig::SBUSProtocol::CHANNEL_MAX) / 2U;</td><td>高边界 = (1024 + 1811) / 2 = 1417.5 → <b>整数截断为 1417</b>。因此中段区间是 <code>[598, 1417]</code>，相对几何中点 1417.5 少 1 个码值。对档位判定无实际影响，但若上层复算边界需注意这个偏置。</td></tr>
+    <tr><td class="ln">84</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">85</td><td class="cd">	if (raw_value &lt; low_boundary)</td><td>低于 598 → 判定为低位。</td></tr>
+    <tr><td class="ln">86</td><td class="cd">		return FSi6XConfig::SWITCH_LOW;</td><td>返回 0。</td></tr>
+    <tr><td class="ln">87</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">88</td><td class="cd">	if (raw_value &gt; high_boundary)</td><td>高于 1417 → 高位。</td></tr>
+    <tr><td class="ln">89</td><td class="cd">		return FSi6XConfig::SWITCH_HIGH;</td><td>返回 2。</td></tr>
+    <tr><td class="ln">90</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">91</td><td class="cd">	return FSi6XConfig::SWITCH_MID;</td><td>落在 <code>[598, 1417]</code> → 返回 1。注意<b>无迟滞</b>，档位在边界附近仍可能抖动。</td></tr>
+    <tr><td class="ln">92</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr class="blank"><td class="ln">93</td><td class="cd">(空行)</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+<b>解包算术验算</b>：以 <code>channel = 5</code> 为例 → <code>bit_offset = 55</code> → <code>byte_index = 1 + 6 = 7</code>，<code>shift = 55 &amp; 7 = 7</code>。此时 <code>packed</code> 覆盖字节 7/8/9 共 24 bit，<code>&gt;&gt;7</code> 后取 11 bit，恰好跨字节 7（仅 bit7）与字节 8、9 的低 2 位——这正是必须读 3 字节的典型场景。
+</div>
+
+<h3>3.3 中断回调、失联回调与构造（第 94–201 行）</h3>
+
+<table>
+  <thead><tr><th style="width:52px">行</th><th style="width:44%">源码</th><th>含义与要点</th></tr></thead>
+  <tbody>
+    <tr><td class="ln">94</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">95</td><td class="cd"> * @brief 处理 BSP 串口接收完成回调.</td><td>—</td></tr>
+    <tr><td class="ln">96</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">97</td><td class="cd"> * 只接收完整且有效的 S.BUS 帧. 帧头, 帧尾, 失控标志或通道范围异常时不刷新 daemon.</td><td><span class="tag t-key">失效安全</span> 「异常不喂狗」是核心设计：任何校验失败都<b>不调用</b> <code>Reload()</code>，于是 daemon 计数继续递减，1.4 s 后自然转为离线。这样「持续收到垃圾数据」与「完全没数据」在安全语义上等价——比「收到什么都算在线」稳健得多。</td></tr>
+    <tr><td class="ln">98</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">99</td><td class="cd"> * @param usart_instance 触发回调的 BSP 串口实例.</td><td>参数由 BSP 分发层传入。</td></tr>
+    <tr><td class="ln">100</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">101</td><td class="cd">static void _usartRxCallback(usart *usart_instance)</td><td><span class="tag t-hw">硬件</span> 中断上下文入口。<b>签名约束</b>：必须与 BSP 的回调类型完全一致（<code>void(*)(usart*)</code>）。因为没有 <code>void* user_arg</code> 参数，无法直接拿到 <code>FSi6X*</code>，只能靠第 106 行的反向查询。<code>static</code> 是必须的——非静态成员函数无法转换为普通函数指针。</td></tr>
+    <tr><td class="ln">102</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">103</td><td class="cd">	if (usart_instance == nullptr)</td><td>空指针防护（防御性，正常不会触发）。</td></tr>
+    <tr><td class="ln">104</td><td class="cd">		return;</td><td>直接返回，不喂狗。</td></tr>
+    <tr><td class="ln">105</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">106</td><td class="cd">	auto *fsi6x_instance = static_cast&lt;FSi6X *&gt;(usart_instance-&gt;getModuleInstance());</td><td><span class="tag t-key">关键</span> 反向解绑：BSP 实例里存着构造时传入的 <code>module_instance</code>（见第 191 行），此处取回并转成 <code>FSi6X*</code>。<br><b>类型安全</b>：<code>static_cast</code> 从 <code>void*</code> 转回原类型是合法的，前提是第 191 行确实传了 <code>this</code>。这个「存进去再取出来」的往返是<b>无类型检查</b>的——若同一串口被两个模块注册，后注册者会覆盖 <code>module_instance</code>，先注册者的回调将拿到错误的 this 指针。这是 04 章问题 2 的技术根源。</td></tr>
+    <tr><td class="ln">107</td><td class="cd">	if (fsi6x_instance == nullptr)</td><td>二次防护：未注册或已被清空时安全退出。</td></tr>
+    <tr><td class="ln">108</td><td class="cd">		return;</td><td>不喂狗。若构造中途失败，daemon 会自然超时，行为可预期。</td></tr>
+    <tr><td class="ln">109</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">110</td><td class="cd">	const auto &amp;usart_output = usart_instance-&gt;Receive();</td><td><span class="tag t-risk">命名歧义</span> 这里的 <code>Receive()</code> 是 <b>BSP 串口实例</b>的方法，与本类第 233 行的 <code>FSi6X::Receive()</code> 同名但完全无关。阅读时务必区分。<br>用 <code>const auto&amp;</code> 绑定返回值：若 BSP 返回引用则零拷贝；若返回值则生命周期延长至本作用域末尾（仍安全）。返回结构中用到 <code>.rx_size</code>（第 113 行）与 <code>.rx_buffer</code>（第 117 行）。</td></tr>
+    <tr><td class="ln">111</td><td class="cd">	auto &amp;dependency = fsi6x_instance-&gt;_instance.dependency;</td><td>取共享缓存的可写引用。注意此处<b>未加临界区</b>——因为本函数运行在 ISR 上下文，任务侧读取在临界区内，二者天然互斥（临界区关中断）。这是「单写者 + 读侧关中断」模式的正确用法。</td></tr>
+    <tr><td class="ln">112</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">113</td><td class="cd">	if (usart_output.rx_size != FSi6XConfig::SBUSProtocol::FRAME_LEN)</td><td><span class="tag t-proto">校验①</span> <b>帧长</b>必须精确等于 25。用 <code>!=</code> 而非 <code>&lt;</code>：多收的字节同样说明帧边界错乱，不能将就。<br><span class="tag t-risk">前提</span> 要求 BSP 以「定长 DMA」方式接收。<code>task.cpp:40</code> 的 DR16 用的是 <code>HAL_UARTEx_ReceiveToIdle_DMA</code>（空闲中断），若 i6x 也走该路径且帧间无空闲间隔，一次回调可能返回 &gt;25 字节，导致<b>全部帧被丢弃</b>。需确认 BSP 实现方式。</td></tr>
+    <tr><td class="ln">114</td><td class="cd">		return;</td><td>长度不符 → 丢弃，不喂狗。</td></tr>
+    <tr><td class="ln">115</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">116</td><td class="cd">	const std::span&lt;const uint8_t, FSi6XConfig::SBUSProtocol::FRAME_LEN&gt; frame(</td><td>构造定长视图，把「25 字节」这一事实固化，供后续解包使用。</td></tr>
+    <tr><td class="ln">117</td><td class="cd">		usart_output.rx_buffer.data(),</td><td>底层缓冲首地址。要求 <code>rx_buffer</code> 具有 <code>.data()</code>（<code>std::array</code> / <code>std::vector</code> 均满足）。</td></tr>
+    <tr><td class="ln">118</td><td class="cd">		usart_output.rx_size);</td><td>长度实参。C++20 规定：定长 <code>span</code> 由 (指针, 长度) 构造时，<b>长度必须等于 Extent</b>，否则在带断言的实现下触发契约违规。此处因第 113 行已校验，前提成立。</td></tr>
+    <tr><td class="ln">119</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">120</td><td class="cd">	if (frame[0] != FSi6XConfig::SBUSProtocol::FRAME_HEAD ||</td><td><span class="tag t-proto">校验②</span> 帧头必须为 <code>0x0F</code>。</td></tr>
+    <tr><td class="ln">121</td><td class="cd">		frame[24] != FSi6XConfig::SBUSProtocol::FRAME_END)</td><td>帧尾必须为 <code>0x00</code>。硬编码 <code>24</code> 而非 <code>FRAME_LEN - 1</code>：可读性略差，但与 <code>FRAME_LEN=25</code> 耦合，若改帧长此处需同步（当前无风险）。</td></tr>
+    <tr><td class="ln">122</td><td class="cd">		return;</td><td>帧界错误 → 丢弃。</td></tr>
+    <tr><td class="ln">123</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">124</td><td class="cd">	if ((frame[23] &amp; (FSi6XConfig::SBUSProtocol::FLAG_FRAME_LOST |</td><td><span class="tag t-proto">校验③</span> 检查第 23 字节（flags）。按位或合并两个掩码：<code>0x04 | 0x08 = 0x0C</code>，一次判断即可。</td></tr>
+    <tr><td class="ln">125</td><td class="cd">					  FSi6XConfig::SBUSProtocol::FLAG_FAIL_SAFE)) != 0U)</td><td>任一标志置位即视为无效帧。<b>设计取舍</b>：失控保护帧里的通道值其实是接收机预置的固定值，技术上「可用」，但语义上不反映真实操作，故整帧丢弃并由 daemon 超时接管——这是更保守也更正确的选择。</td></tr>
+    <tr><td class="ln">126</td><td class="cd">		return;</td><td>标志异常 → 丢弃。</td></tr>
+    <tr><td class="ln">127</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">128</td><td class="cd">	std::array&lt;uint16_t, FSi6XConfig::SBUSProtocol::CHANNEL_NUM&gt; raw_channel{};</td><td>栈上临时数组，10 × 2 = 20 字节。ISR 栈开销需留意，20 字节可接受。<code>{}</code> 零初始化确保未被写入的元素（理论上不存在）不会留下随机值。</td></tr>
+    <tr><td class="ln">129</td><td class="cd">	for (uint8_t i = 0U; i &lt; FSi6XConfig::SBUSProtocol::CHANNEL_NUM; i++)</td><td>循环 10 次。用 <code>uint8_t</code> 作循环变量在 Cortex-M 上需要额外的零扩展指令，但对 10 次循环无实质影响。</td></tr>
+    <tr><td class="ln">130</td><td class="cd">	{</td><td>循环体开始。</td></tr>
+    <tr><td class="ln">131</td><td class="cd">		raw_channel[i] = _decodeChannel(frame, i);</td><td>逐通道解包，结果暂存本地——<b>不直接写共享缓存</b>。</td></tr>
+    
+    <tr class="blank"><td class="ln">132</td><td class="cd">(空行)</td><td>—</td></tr><tr><td class="ln">133</td><td class="cd">		if (raw_channel[i] &lt; FSi6XConfig::SBUSProtocol::CHANNEL_MIN ||</td><td><span class="tag t-proto">校验④</span> 逐通道范围校验下界 172。</td></tr>
+    <tr><td class="ln">134</td><td class="cd">			raw_channel[i] &gt; FSi6XConfig::SBUSProtocol::CHANNEL_MAX)</td><td>上界 1811。这一步能捕获「帧头巧合、数据错位」的伪帧——因为 11 bit 随机值大概率落在 172..1811 之外（合法区间占比 1640/2048 ≈ 80%，10 通道全部命中 ≈ 0.8¹⁰ ≈ 10.7%，配合帧头/帧尾校验已足够）。</td></tr>
+    <tr><td class="ln">135</td><td class="cd">			return;</td><td><b>在循环内直接返回</b>：一旦发现异常立即中止，已完成的部分解码结果被丢弃，不会写进缓存。这是「全帧原子性」的保证——避免出现「前 5 通道已更新、后 5 通道仍是旧值」的撕裂状态。</td></tr>
+    <tr><td class="ln">136</td><td class="cd">	}</td><td>循环体结束。</td></tr>
+    
+    <tr class="blank"><td class="ln">137</td><td class="cd">(空行)</td><td>—</td></tr><tr><td class="ln">138</td><td class="cd">	for (uint8_t i = 0U; i &lt; FSi6XConfig::ANALOG_CHANNEL_NUM; i++)</td><td>仅前 6 个通道（0..5）作为模拟量。此处复用 <code>ANALOG_CHANNEL_NUM</code>，与第 129 行的 <code>CHANNEL_NUM</code> 形成「10 解包 / 6 输出」的分层。</td></tr>
+    <tr><td class="ln">139</td><td class="cd">	{</td><td>循环体开始。</td></tr>
+    <tr><td class="ln">140</td><td class="cd">		dependency.receive_channel[i] =</td><td>写入共享缓存。<b>这是 ISR 唯一的模拟量写点。</b></td></tr>
+    <tr><td class="ln">141</td><td class="cd">			static_cast&lt;int16_t&gt;(raw_channel[i] - FSi6XConfig::SBUSProtocol::CHANNEL_CENTER);</td><td>减去中心 1024，转为带符号偏移。<br><b>运算细节</b>：<code>raw_channel[i]</code> 是 <code>uint16_t</code>，<code>- 1024U</code> 会按无符号运算——当 <code>raw &lt; 1024</code> 时结果「回绕」成大正数（如 172−1024 = 4294966476），但随后 <code>static_cast&lt;int16_t&gt;</code> 取低 16 位并按补码解释，恰好得到 <b>−852</b>，结果正确。<b>这种写法依赖补码与截断行为，语义上脆弱</b>，规范写法是先转 <code>int32_t</code> 再减。<br><b>值域</b>：<code>[-852, +787]</code>，非对称（见 config 第 53 行）。</td></tr>
+    <tr><td class="ln">142</td><td class="cd">	}</td><td>循环体结束。</td></tr>
+    <tr><td class="ln">143</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">144</td><td class="cd">	dependency.receive_switch_position[FSi6XConfig::SWA] = _decodeTwoPosition(raw_channel[6]);</td><td><span class="tag t-key">映射</span> 第 7 通道（索引 6）→ SWA，二档。此处硬编码 <code>6</code>，与第 50 行 <code>CHANNEL_NUM=10</code> 的「6+4」划分隐式绑定——若调整通道分配，这四行必须同步改。</td></tr>
+    <tr><td class="ln">145</td><td class="cd">	dependency.receive_switch_position[FSi6XConfig::SWB] = _decodeTwoPosition(raw_channel[7]);</td><td>第 8 通道 → SWB，二档。</td></tr>
+    <tr><td class="ln">146</td><td class="cd">	dependency.receive_switch_position[FSi6XConfig::SWC] = _decodeThreePosition(raw_channel[8]);</td><td>第 9 通道 → SWC，<b>唯一三档</b>。</td></tr>
+    <tr><td class="ln">147</td><td class="cd">	dependency.receive_switch_position[FSi6XConfig::SWD] = _decodeTwoPosition(raw_channel[9]);</td><td>第 10 通道 → SWD，二档。</td></tr>
+    <tr><td class="ln">148</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">149</td><td class="cd">	dependency.fsi6x_daemon-&gt;Reload();</td><td><span class="tag t-key">喂狗</span> 只有走到这里（四项校验全过）才重置超时计数。<code>-&gt;</code> 直接解引用 <code>optional</code>，<b>不安全</b>：若 daemon 未被构造（<code>nullopt</code>）会触发未定义行为。当前依赖「构造顺序保证 daemon 先于串口注册」这一约定（见第 184/194 行），属可接受但脆弱的写法——写 <code>if (has_value())</code> 更稳。</td></tr>
+    <tr><td class="ln">150</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr class="blank"><td class="ln">151</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">152</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">153</td><td class="cd"> * @brief 处理 FSi6x 通信超时.</td><td>—</td></tr>
+    <tr><td class="ln">154</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">155</td><td class="cd"> * 离线安全值由 Receive() 根据 isOnline() 生成.</td><td><span class="tag t-key">职责划分</span> 明确说明为何此处「什么都不做」：安全兜底被前移到读取侧。<b>优点</b>：回调无状态、无并发风险；<b>代价</b>：共享缓存中的旧值不会被清除，若有人绕过 <code>Receive()</code> 直接读 <code>receive_channel</code>，会拿到过期数据。</td></tr>
+    <tr><td class="ln">156</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">157</td><td class="cd"> * @param instance 当前 FSi6x 实例.</td><td>即构造时传入的 <code>owner_id</code>（第 182 行 <code>this</code>）。</td></tr>
+    <tr><td class="ln">158</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">159</td><td class="cd">static void _daemonLostCallback(void *instance)</td><td>超时回调。签名须匹配 <code>void(*)(void*)</code>。</td></tr>
+    <tr><td class="ln">160</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">161</td><td class="cd">	(void)instance;</td><td><span class="tag t-note">惯用法</span> 显式「使用」参数以抑制 <code>-Wunused-parameter</code> 警告。也可写成省略参数名（<code>void *</code>），但显式 <code>(void)</code> 更能表达「有意忽略」。</td></tr>
+    <tr><td class="ln">162</td><td class="cd">}</td><td>函数结束，空实现。</td></tr>
+    <tr class="blank"><td class="ln">163</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">164</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">165</td><td class="cd"> * @brief 构造 FSi6x 实例并注册底层 USART.</td><td>—</td></tr>
+    <tr><td class="ln">166</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">167</td><td class="cd"> * 初始化顺序固定: 先初始化 Instance, 再构造 daemon, 最后注册串口回调.</td><td><span class="tag t-key">关键约束</span> 三层顺序各有其必要性：<br>① <code>Instance</code> 已由 <code>_instance{}</code> 完成零初始化；<br>② daemon 必须先构造——否则第 149 行 <code>-&gt;Reload()</code> 解引用空 <code>optional</code>；<br>③ 串口注册必须最后——一旦注册，中断可能<b>立刻</b>触发回调，此时 daemon 与 <code>module_instance</code> 必须已就绪。<br>这个顺序是<b>正确性要求</b>，不是风格偏好。</td></tr>
+    <tr><td class="ln">168</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">169</td><td class="cd"> * @param fsi6x_config_instance FSi6x 构造配置.</td><td>—</td></tr>
+    <tr><td class="ln">170</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">171</td><td class="cd">explicit FSi6X(const FSi6XConfig::Config &amp;fsi6x_config_instance)</td><td><code>explicit</code> 阻止 <code>FSi6X x = someConfig;</code> 这类隐式转换。构造函数位于 <code>public:</code> 之前 → <b>私有</b>，只有 <code>getInstance()</code>（同为成员）能调用。</td></tr>
+    <tr><td class="ln">172</td><td class="cd">{</td><td>函数体开始。<b>注意</b>：成员初始化列表为空，全部初始化在函数体内完成。</td></tr>
+    <tr><td class="ln">173</td><td class="cd">	auto &amp;attribute = _instance.attribute;</td><td>取短别名，减少后续行长度。</td></tr>
+    <tr><td class="ln">174</td><td class="cd">	auto &amp;dependency = _instance.dependency;</td><td>同上。</td></tr>
+    <tr><td class="ln">175</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">176</td><td class="cd">	attribute.usart_instance = fsi6x_config_instance.usart_instance;</td><td>保存句柄副本。<b>只写不读</b>，仅调试可见。</td></tr>
+    <tr><td class="ln">177</td><td class="cd">	attribute.daemon_count = fsi6x_config_instance.daemon_count;</td><td>保存超时计数副本。</td></tr>
+    <tr><td class="ln">178</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">179</td><td class="cd">	const daemonConfigType fsi6x_daemon_config = {</td><td><span class="tag t-key">关键</span> 使用<b>指定初始化器</b>（designated initializers）。这是 C++20 特性；在 <code>gnu++17</code> 下 GCC 作为扩展接受（可能给出 <code>-Wpedantic</code> 警告）。<code>const</code> 表示配置构造后不再修改。</td></tr>
+    <tr><td class="ln">180</td><td class="cd">		.reload_count = attribute.daemon_count,</td><td>重载计数。若为 0，Daemon 内部会替换为默认 100。</td></tr>
+    <tr><td class="ln">181</td><td class="cd">		.callback = static_cast&lt;void (*)(void *)&gt;(_daemonLostCallback),</td><td>把 <code>void(*)(void*)</code> 显式转换后赋给回调字段。<code>static_cast</code> 在此实为冗余（第 159 行签名已完全一致），但可读性上明确了目标类型。<b>注意</b>：Daemon 侧实际类型是 <code>std::function&lt;void(void*)&gt;</code>，函数指针可隐式构造 <code>std::function</code>，但会引入堆分配风险（若超出 SBO 容量）——8 字节函数指针在大多数实现的 SBO 内，不会分配。</td></tr>
+    <tr><td class="ln">182</td><td class="cd">		.owner_id = this,</td><td>自指针。Daemon 超时后以此作为回调实参。<b>注意</b>：<code>this</code> 指向静态存储期的单例，生命周期与程序相同，不存在悬垂。</td></tr>
+    <tr><td class="ln">183</td><td class="cd">	};</td><td>配置结构结束。</td></tr>
+    <tr><td class="ln">184</td><td class="cd">	dependency.fsi6x_daemon.emplace(fsi6x_daemon_config);</td><td><span class="tag t-key">关键</span> <code>optional::emplace</code> <b>就地构造</b> daemon：不产生临时对象、不要求 <code>daemon</code> 可移动/可拷贝。构造同时会调用 <code>RegisterToManager()</code>（见 <code>Daemon.h:31</code>），把实例挂进全局链表——<b>此后 DaemonManagerTask 就会开始对它 <code>Tick()</code></b>。这一步必须在串口注册<b>之前</b>完成。</td></tr>
+    <tr><td class="ln">185</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">186</td><td class="cd">	const usartConfig::Config usart_config_instance = {</td><td>串口注册配置。<b>注意</b> <code>usartConfig::Config</code> 这一命名在当前工程中不存在（BSP 提供的是 <code>USARTInstance::Config</code>）。</td></tr>
+    <tr><td class="ln">187</td><td class="cd">		.usart_handle = attribute.usart_instance,</td><td>绑定 HAL 句柄，即 <code>&amp;huart5</code>。</td></tr>
+    <tr><td class="ln">188</td><td class="cd">		.tx_mode = usartConfig::NO_TRANSFER,</td><td><span class="tag t-hw">硬件</span> 只收不发。S.BUS 是单向链路，接收机不接收指令，因此关闭发送可省去 TX 中断与 DMA 资源，也避免误配成半双工。</td></tr>
+    <tr><td class="ln">189</td><td class="cd">		.rx_data_len = FSi6XConfig::SBUSProtocol::FRAME_LEN,</td><td><span class="tag t-key">关键</span> 期望接收长度 = 25。这一参数<b>决定 BSP 如何启动 DMA</b>：若为定长模式，则每收满 25 字节触发一次回调——与第 113 行的严格等长校验配套；若 BSP 忽略此参数改用 IDLE 检测，则第 113 行可能误杀。二者必须匹配。</td></tr>
+    <tr><td class="ln">190</td><td class="cd">		.usart_callback_func = _usartRxCallback,</td><td>接收完成回调。<code>static</code> 成员函数可隐式转为函数指针，无需 <code>&amp;</code>。</td></tr>
+    <tr><td class="ln">191</td><td class="cd">		.module_instance = this,</td><td><span class="tag t-key">关键</span> 把自身指针存入 BSP 实例，供第 106 行反查。<b>这是「无 user_arg 回调」唯一的上下文传递通道</b>，也是同一串口不能注册两个模块的根本原因。</td></tr>
+    <tr><td class="ln">192</td><td class="cd">	};</td><td>配置结构结束。</td></tr>
+    <tr><td class="ln">193</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">194</td><td class="cd">	dependency.usart_instance = usart::Register(usart_config_instance);</td><td>向 BSP 全局管理器注册，返回实例指针。<b>副作用</b>：注册通常意味着<b>立即启动 DMA 接收</b>，中断可能在返回前就已挂起。因此此行必须是构造函数的最后一步。<br><span class="tag t-risk">风险</span> 返回值未检查是否为 <code>nullptr</code>（BSP 在实例数超 8 时会失败）。若失败，第 106 行将永远拿到空指针，模块静默失效——只能靠 daemon 超时表现为「一直离线」，难以定位。</td></tr>
+    <tr><td class="ln">195</td><td class="cd">}</td><td>构造函数结束。</td></tr>
+    <tr><td class="ln">196</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">197</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">198</td><td class="cd"> * @brief 销毁 FSi6x 实例.</td><td>—</td></tr>
+    <tr><td class="ln">199</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">200</td><td class="cd">~FSi6X() = default;</td><td>默认析构，且位于 <code>public:</code> 之前 → <b>私有析构</b>。后果：外部代码无法 <code>delete</code> 或声明 <code>FSi6X</code> 局部对象，强制只能通过 <code>getInstance()</code> 使用。<code>static</code> 局部变量的销毁由运行时在 <code>atexit</code> 阶段完成，而该阶段处于成员函数 <code>getInstance()</code> 的上下文，可访问私有析构——语法自洽。嵌入式环境下程序不退出，实际永不执行。</td></tr>
+    <tr class="blank"><td class="ln">201</td><td class="cd">(空行)</td><td>—</td></tr>
+  </tbody>
+</table>
+
+<h3>3.4 公开接口（第 202–278 行）</h3>
+
+<table>
+  <thead><tr><th style="width:52px">行</th><th style="width:44%">源码</th><th>含义与要点</th></tr></thead>
+  <tbody>
+    <tr><td class="ln">202</td><td class="cd">public:</td><td>访问控制切换点。此前所有成员（含构造、析构、<code>Instance</code>、<code>_decode*</code>、回调）均为私有；此后仅 4 项对外。</td></tr>
+    <tr><td class="ln">203</td><td class="cd">FSi6X(const FSi6X &amp;)			= delete; ///&lt; 禁止拷贝单例.</td><td>禁止拷贝构造。原因不只是「单例语义」：<code>Instance</code> 内含 <code>optional&lt;daemon&gt;</code>，而 daemon 已把 <code>owner_id = this</code> 注册进全局管理器；若允许拷贝，副本的 <code>owner_id</code> 仍指向原对象，超时回调会打到错误实例上。</td></tr>
+    <tr><td class="ln">204</td><td class="cd">FSi6X &amp;operator=(const FSi6X &amp;) = delete; ///&lt; 禁止赋值单例.</td><td>禁止拷贝赋值。同上，且赋值还会导致 <code>optional</code> 内 daemon 被覆盖、管理器链表出现悬挂条目。</td></tr>
+    <tr><td class="ln">205</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">206</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">207</td><td class="cd"> * @brief 获取 FSi6x 单例.</td><td>—</td></tr>
+    <tr><td class="ln">208</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">209</td><td class="cd"> * 首次调用时构造实例并注册 USART. 默认绑定 FSi6XConfig::FSI6X_USART_HANDLE,</td><td><b>延迟初始化</b>：串口 DMA 直到第一次调用才启动。这意味着调用时机很关键——必须在调度器启动前，或至少保证只有一个任务首次调用。</td></tr>
+    <tr><td class="ln">210</td><td class="cd"> * 超时计数使用 FSi6XConfig::FSI6X_DAEMON_TIMEOUT.</td><td>默认 140。</td></tr>
+    <tr><td class="ln">211</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">212</td><td class="cd"> * @return FSi6x 单例引用.</td><td>返回引用而非指针，杜绝空指针检查负担。</td></tr>
+    <tr><td class="ln">213</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">214</td><td class="cd">static FSi6X &amp;getInstance()</td><td>单例入口。<code>static</code> 成员函数——无 <code>this</code>，可在任意上下文调用。</td></tr>
+    <tr><td class="ln">215</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">216</td><td class="cd">	constexpr FSi6XConfig::Config fsi6x_config = {</td><td>局部 <code>constexpr</code> 配置对象，编译期构造，不占 RAM。</td></tr>
+    <tr><td class="ln">217</td><td class="cd">		.usart_instance = FSi6XConfig::FSI6X_USART_HANDLE,</td><td>取 <code>&amp;huart5</code>。<b>注意</b> <code>huart5</code> 是运行期初始化的全局对象（地址恒定），<code>constexpr</code> 在此处成立是因为只取其<b>地址</b>，不读其值。</td></tr>
+    <tr><td class="ln">218</td><td class="cd">		.daemon_count = FSi6XConfig::FSI6X_DAEMON_TIMEOUT,</td><td>140。</td></tr>
+    <tr><td class="ln">219</td><td class="cd">	};</td><td>配置结束。</td></tr>
+    <tr><td class="ln">220</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">221</td><td class="cd">	static FSi6X fsi6x_instance(fsi6x_config);</td><td><span class="tag t-key">关键</span> <b>函数内静态局部对象</b>。C++11 起「magic statics」保证初始化只执行一次，且初始化过程<b>线程安全</b>（编译器插入 <code>__cxa_guard_acquire/release</code>）。<br><b>RTOS 注意事项</b>：在 ARM 工具链上该保护可能依赖 <code>__aeabi_atexit</code> 与互斥原语；若首次调用发生在中断中，或发生在多个任务竞争时，可能触发未定义的等待。工程实践上应确保<b>只在调度器启动前</b>调用一次，之后所有调用都走「已初始化」的快速路径（一次原子读，无锁）。<br>静态存储期 → 对象在 <code>.bss</code>，析构挂到 <code>atexit</code>。</td></tr>
+    <tr><td class="ln">222</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">223</td><td class="cd">	return fsi6x_instance;</td><td>返回引用，零开销。</td></tr>
+    <tr><td class="ln">224</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr><td class="ln">225</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">226</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">227</td><td class="cd"> * @brief 获取任务侧 FSi6x 快照.</td><td>—</td></tr>
+    <tr><td class="ln">228</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">229</td><td class="cd"> * 在线时从中断侧缓存拷贝最新通道和拨杆值. 离线时返回安全零值.</td><td><span class="tag t-key">安全策略</span> 离线即 <code>Output{}</code>：摇杆 0（回中）、四路拨杆全 <code>SWITCH_LOW</code>、<code>is_online=false</code>。<b>需评估</b>：把 LOW 作为失效态默认值是否与上层语义一致（见 04 章问题 5）。</td></tr>
+    <tr><td class="ln">230</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">231</td><td class="cd"> * @return 本次生成的 FSi6x 输出快照.</td><td>按值返回，20 字节，通常经 R0-R3 + 栈传递，开销可忽略。</td></tr>
+    <tr><td class="ln">232</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">233</td><td class="cd">[[nodiscard]] FSi6XConfig::Output Receive()</td><td>主数据出口。<b>非 const</b>：内部会改写 <code>_instance.output</code> 缓存。<code>[[nodiscard]]</code> 提醒调用方必须使用返回值。</td></tr>
+    <tr><td class="ln">234</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">235</td><td class="cd">	auto &amp;output = _instance.output;</td><td>可写引用，指向成员缓存（非局部变量）。</td></tr>
+    <tr><td class="ln">236</td><td class="cd">	const auto &amp;dependency = _instance.dependency;</td><td>只读引用，指向 ISR 写入的共享缓存。</td></tr>
+    <tr><td class="ln">237</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">238</td><td class="cd">	taskENTER_CRITICAL();</td><td><span class="tag t-key">并发核心</span> 关中断（Cortex-M 上提升 <code>BASEPRI</code>，仅屏蔽受 FreeRTOS 管理的优先级，不屏蔽 NMI/HardFault）。此后 ISR 无法插入，共享缓存进入一致状态。<b>时长</b>：覆盖第 241–253 行，约「20 字节拷贝 + 几次判断」，几十个时钟周期，对 480 MHz 的 H723 属可接受范围。</td></tr>
+    <tr><td class="ln">239</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">240</td><td class="cd">	const bool online = isOnline();</td><td>读取链路状态。<b>此处存在临界区嵌套</b>：<code>isOnline()</code> 内部（第 267/272 行）又各调一次 <code>taskENTER/EXIT_CRITICAL</code>。<br><b>是否安全</b>：FreeRTOS 的临界区基于 <code>uxCriticalNesting</code> 计数，嵌套时进入→计数 2，退出→计数 1，<b>不会提前开中断</b>。因此功能正确，只是多执行了几条指令。<br><b>可否简化</b>：可直接读 <code>dependency.fsi6x_daemon</code> 状态，避免嵌套。</td></tr>
+    <tr><td class="ln">241</td><td class="cd">	if (online)</td><td>在线分支。</td></tr>
+    <tr><td class="ln">242</td><td class="cd">	{</td><td>分支体开始。</td></tr>
+    <tr><td class="ln">243</td><td class="cd">		output.channel = dependency.receive_channel;</td><td><code>std::array</code> 整体赋值 → 编译器展开为 12 字节拷贝（3 次 32 位加载/存储），比手写循环高效。这正是选用 <code>std::array</code> 的直接收益。</td></tr>
+    <tr><td class="ln">244</td><td class="cd">		output.switch_position = dependency.receive_switch_position;</td><td>4 字节拷贝。</td></tr>
+    <tr><td class="ln">245</td><td class="cd">	}</td><td>分支体结束。</td></tr>
+    <tr><td class="ln">246</td><td class="cd">	else</td><td>离线分支。</td></tr>
+    <tr><td class="ln">247</td><td class="cd">	{</td><td>分支体开始。</td></tr>
+    <tr><td class="ln">248</td><td class="cd">		output = {};</td><td><span class="tag t-key">安全兜底</span> 整体值初始化 → 通道全 0、拨杆全 0、<code>is_online=false</code>。<b>注意</b>：它同时清掉第 251 行即将写入的 <code>is_online</code>，所以第 251 行必须在之后执行——顺序不能调换。</td></tr>
+    <tr><td class="ln">249</td><td class="cd">	}</td><td>分支体结束。</td></tr>
+    <tr><td class="ln">250</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">251</td><td class="cd">	output.is_online						  = online;</td><td>显式写入在线标志。放在分支外，避免两条路径各写一次导致的遗漏。此处对齐用了多个制表符，属排版瑕疵。</td></tr>
+    <tr><td class="ln">252</td><td class="cd">	const FSi6XConfig::Output output_instance = output;</td><td><span class="tag t-key">关键</span> <b>在临界区内部</b>完成最终拷贝。若省掉这步、直接在临界区外 <code>return output;</code>，则返回的拷贝动作可能在开中断后发生，此时 ISR 若改写 <code>dependency</code> —— 不影响已拷贝的 <code>output</code>；但另一任务若并发调用 <code>Receive()</code>，会同时改写同一份 <code>output</code>，造成<b>返回值撕裂</b>。这行消除了「多任务并发调用」场景下的竞争。</td></tr>
+    <tr><td class="ln">253</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">254</td><td class="cd">	taskEXIT_CRITICAL();</td><td>恢复中断。与第 238 行严格配对，中间<b>无任何提前 return</b>——这一点很关键，否则会永久关中断。</td></tr>
+    <tr><td class="ln">255</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">256</td><td class="cd">	return output_instance;</td><td>返回局部拷贝（<code>const</code> 局部变量的返回会走拷贝/移动，因 <code>Output</code> 是平凡类型，实际等价于内存拷贝）。</td></tr>
+    <tr><td class="ln">257</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr><td class="ln">258</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">259</td><td class="cd">/**</td><td>注释开始。</td></tr>
+    <tr><td class="ln">260</td><td class="cd"> * @brief 查询 FSi6x 链路是否在线.</td><td>—</td></tr>
+    <tr><td class="ln">261</td><td class="cd"> *</td><td>空注释行。</td></tr>
+    <tr><td class="ln">262</td><td class="cd"> * @return true FSi6x 链路在线.</td><td>—</td></tr>
+    <tr><td class="ln">263</td><td class="cd"> * @return false FSi6x 链路离线.</td><td>—</td></tr>
+    <tr><td class="ln">264</td><td class="cd"> */</td><td>注释结束。</td></tr>
+    <tr><td class="ln">265</td><td class="cd">[[nodiscard]] bool isOnline() const</td><td><code>const</code> 成员函数——只读，可在 const 上下文调用。但内部仍要关中断，因为读的是 ISR/其他任务会改的计数器。</td></tr>
+    <tr><td class="ln">266</td><td class="cd">{</td><td>函数体开始。</td></tr>
+    <tr><td class="ln">267</td><td class="cd">	taskENTER_CRITICAL();</td><td>保护第 270 行的复合读：<code>has_value()</code> 与 <code>isOnline()</code> 需在一次原子窗口内完成。</td></tr>
+    <tr><td class="ln">268</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">269</td><td class="cd">	const auto &amp;dependency	 = _instance.dependency;</td><td>只读引用。</td></tr>
+    <tr><td class="ln">270</td><td class="cd">	const auto online_status = dependency.fsi6x_daemon.has_value() &amp;&amp; dependency.fsi6x_daemon-&gt;isOnline();</td><td><span class="tag t-key">关键</span> 短路求值：先 <code>has_value()</code> 再解引用，<b>避免对空 optional 调用 <code>-&gt;</code></b>。这比第 149 行的裸 <code>-&gt;Reload()</code> 更稳健——说明作者清楚这个风险，只是回调路径上省略了检查。<br><b>语义</b>：<code>isOnline()</code> 返回 <code>temp_count_ &gt; 0</code>，即「最近 140 个 tick 内收到过合法帧」。</td></tr>
+    <tr><td class="ln">271</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">272</td><td class="cd">	taskEXIT_CRITICAL();</td><td>恢复中断。</td></tr>
+    <tr><td class="ln">273</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">274</td><td class="cd">	return online_status;</td><td>返回值而非在临界区内 return，保证 <code>taskEXIT_CRITICAL()</code> 必被执行。</td></tr>
+    <tr><td class="ln">275</td><td class="cd">}</td><td>函数结束。</td></tr>
+    <tr><td class="ln">276</td><td class="cd">};</td><td>类定义结束。</td></tr>
+    <tr class="blank"><td class="ln">277</td><td class="cd">(空行)</td><td>—</td></tr>
+    <tr><td class="ln">278</td><td class="cd">#endif //SENTRY_YT2026_I6X_HPP</td><td>头文件保护结束。</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="idx">04</span>数据流、调用关系与关键问题</h2>
+
+<h3>4.1 完整数据通路</h3>
+
+<div class="flow">
+  <div class="node"><div class="n-t">① 物理层</div><div class="n-b">接收机 S.BUS 输出<br>100 kbaud / 8E2 / 反相<br><code>UART5</code></div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">② BSP</div><div class="n-b">DMA 收满 25 字节<br>触发 <code>usart</code> 回调分发</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">③ ISR</div><div class="n-b"><code>_usartRxCallback</code><br>4 项校验 → 解包 → 写缓存 → 喂狗</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">④ 任务</div><div class="n-b"><code>Receive()</code><br>临界区 → 一致性快照</div></div>
+  <div class="arrow">→</div>
+  <div class="node"><div class="n-t">⑤ 应用</div><div class="n-b">robot_cmd / gimbal<br>（<b>尚未接入</b>）</div></div>
+</div>
+
+<h3>4.2 调用关系一览</h3>
+
+<table>
+  <thead><tr><th style="width:30%">调用方</th><th style="width:30%">被调用</th><th>上下文与说明</th></tr></thead>
+  <tbody>
+    <tr><td>应用层（未来）</td><td><code>FSi6X::getInstance()</code></td><td>任务/初始化上下文。首次调用完成全部构造与 DMA 启动。</td></tr>
+    <tr><td><code>FSi6X</code> 构造函数</td><td><code>daemon::emplace</code> → <code>RegisterToManager</code></td><td>构造函数上下文。挂入全局 daemon 链表，此后由 <code>DaemonManagerTask</code> 周期 <code>Tick()</code>。</td></tr>
+    <tr><td><code>FSi6X</code> 构造函数</td><td><code>usart::Register</code></td><td>同上。注册并启动接收，<b>必须最后执行</b>。</td></tr>
+    <tr><td>BSP 中断分发</td><td><code>_usartRxCallback</code></td><td>ISR 上下文。经 <code>getModuleInstance()</code> 反查 <code>FSi6X*</code>。</td></tr>
+    <tr><td><code>_usartRxCallback</code></td><td><code>_decodeChannel</code> ×10</td><td>ISR。纯函数，无状态。</td></tr>
+    <tr><td><code>_usartRxCallback</code></td><td><code>_decodeTwo/ThreePosition</code> ×4</td><td>ISR。阈值判定。</td></tr>
+    <tr><td><code>_usartRxCallback</code></td><td><code>daemon::Reload</code></td><td>ISR。仅重置计数器，原子写 <code>uint16_t</code>。</td></tr>
+    <tr><td><code>DaemonManagerTask</code></td><td><code>daemon::Tick</code> → <code>_daemonLostCallback</code></td><td>任务上下文。超时后回调为空实现，安全值由读侧生成。</td></tr>
+    <tr><td>应用层（未来）</td><td><code>FSi6X::Receive()</code></td><td>任务上下文。<b>不可在 ISR 中调用</b>——<code>taskENTER_CRITICAL</code> 在 ISR 中语义不同（应使用 <code>_FROM_ISR</code> 变体）。</td></tr>
+    <tr><td><code>Receive()</code></td><td><code>isOnline()</code></td><td>临界区嵌套（功能正确，可优化）。</td></tr>
+  </tbody>
+</table>
+
+<h3>4.3 关键问题与风险</h3>
+
+<table>
+  <thead><tr><th style="width:78px">等级</th><th style="width:22%">问题</th><th>证据与影响</th></tr></thead>
+  <tbody>
+    <tr><td><span class="sev sev-h">阻塞</span></td><td>依赖的 BSP 抽象不存在</td><td><code>usart</code>、<code>usartConfig::Config</code>、<code>usartConfig::NO_TRANSFER</code>、<code>daemon</code>、<code>daemonConfigType</code>、<code>getModuleInstance()</code> 在全工程中<b>仅出现在这两个头文件内</b>。工程实际提供的是 <code>USARTInstance</code>（<code>BSP/usart/bsp_usart.h</code>，接口为 <code>Register/GetRxBuffer/GetRxSize/DispatchRxEvent</code>）与 <code>DaemonInstance</code>（<code>modules/daemon/Daemon.h</code>，驼峰命名、用 <code>Init()</code> 而非构造注入）。<br><b>另有一处内部不一致</b>：<code>i6xconfig.hpp</code> 已把字段改名为 <code>uart_instance</code>（<code>UART_HandleTypeDef*</code>），但 <code>i6x.hpp:176</code> 仍写 <code>attribute.usart_instance</code>、<code>i6x.hpp:194</code> 仍把 <code>usart::Register()</code> 的返回值赋给该 HAL 句柄字段——两处都对不上类型。<br><b>当前为何能编译</b>：<code>i6x.hpp</code> 只被列入 <code>CMakeLists.txt</code> 的源文件清单，没有任何翻译单元 <code>#include</code> 它；CMake 不会单独编译头文件。一旦被 include，立即报「未知类型名」。</td></tr>
+    <tr><td><span class="sev sev-h">阻塞</span></td><td><code>huart5</code> 双重占用</td><td><code>task/task.cpp:40</code> 已执行 <code>DR16_Init(&amp;huart5)</code>，DR16 在该串口上用 <code>HAL_UARTEx_ReceiveToIdle_DMA</code> 直接接管接收。若再让 <code>FSi6X</code> 注册同一句柄，两套接收逻辑会互相抢 DMA/回调，且 <code>module_instance</code> 会被后者覆盖，导致前者回调拿到错误的 this。<br><b>结论</b>：DR16 与 FS-i6X 必须二选一，或改用不同 UART。</td></tr>
+    <tr><td><span class="sev sev-m">高</span></td><td>通道分配假设未验证</td><td>代码假定：CH1–4 = 摇杆，CH5/CH6 = VRA/VRB，CH7–10 = SWA/SWB/SWC/SWD。而 FS-i6X 出厂默认常为 CH5=SWA、CH6=SWB、CH7=SWC、CH8=SWD、CH9=VRA、CH10=VRB。<b>若按默认设置</b>，拨杆与旋钮将整体错位，且由于解包层不报错，故障表现为「数据看起来正常但语义全错」，极难排查。需在遥控器「辅助通道」菜单中逐项核对，或修改 <code>i6x.hpp:145-148</code> 的索引。</td></tr>
+    <tr><td><span class="sev sev-m">高</span></td><td>离线默认值语义</td><td>离线时四路拨杆全部为 <code>SWITCH_LOW(0)</code>。若上层把 LOW 当作一个<b>有效档位</b>（例如「模式 1」），失控瞬间会静默切入模式 1，而非进入明确的失效分支。正确用法是：<b>先判 <code>is_online</code>，再解释档位</b>。</td></tr>
+    <tr><td><span class="sev sev-m">中</span></td><td>接收长度与 BSP 模式耦合</td><td><code>rx_data_len = 25</code> 只在「定长 DMA」下成立。若 BSP 改走 IDLE 检测且帧间无间隔，<code>rx_size</code> 可能大于 25，第 113 行的严格 <code>!=</code> 会丢弃全部帧，表现与「接收机未接线」完全相同。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>无符号减法依赖补码截断</td><td>第 141 行 <code>raw - 1024</code> 在 <code>uint16_t</code> 域内回绕，再截断为 <code>int16_t</code> 才得到正确负值。数学上成立，但语义脆弱；改为 <code>static_cast&lt;int32_t&gt;(raw) - 1024</code> 更清晰。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>临界区嵌套</td><td><code>Receive()</code> 在临界区内调用 <code>isOnline()</code>，后者再次进出临界区。功能正确（嵌套计数保证不提前开中断），但多耗指令，且对「是否可在 ISR 调用」的判断造成干扰。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>只写字段</td><td><code>Attribute</code> 全部字段、<code>Dependency::usart_instance</code> 写入后从不读取，约 12 字节与若干指令的无谓开销。不影响正确性。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>注册失败未检查</td><td>第 194 行未判 <code>nullptr</code>。BSP 实例上限 8，超限时静默失败。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>二档无迟滞</td><td>单一阈值 1024，边界抖动会导致档位高频翻转；三档同样无迟滞。若该通道实际接的是旋钮，问题会很明显。</td></tr>
+    <tr><td><span class="sev sev-l">低</span></td><td>文档与代码不一致</td><td>config 第 60 行 <code>LEFT_Y</code> 在 <code>LEFT_X</code> 之前，而第 104 行注释写作「左摇杆 X/Y」。以枚举值为准。</td></tr>
+  </tbody>
+</table>
+
+<h3>4.4 接入前的核对清单</h3>
+
+<ol>
+  <li><b>抽象层对齐</b>：<code>usart</code>/<code>usartConfig</code>/<code>daemon</code> 这套小写接口在当前工程中不存在，需先落地：<code>usartConfig::Config</code>（含 <code>tx_mode</code>/<code>rx_data_len</code>/<code>usart_callback_func</code>/<code>module_instance</code>）、<code>usart::Register()</code>、<code>getModuleInstance()</code>、<code>Receive()</code> 返回的 <code>rx_buffer</code>/<code>rx_size</code>，以及支持 <code>daemonConfigType</code> 构造的 daemon。或者反过来，把 <code>FSi6X</code> 改为使用现成的 <code>USARTInstance</code> + <code>DaemonInstance</code>。</li>
+  <li><b>串口归属</b>：决定 <code>huart5</code> 给 DR16 还是 FS-i6X。若两者都要保留，需在 <code>MX_UART5_Init</code> 之外新增一个 UART 并在 .ioc 中配置为 100000/9bit/even/RX。</li>
+  <li><b>通道映射</b>：在遥控器端确认 CH5–CH10 的功能分配，与 <code>i6x.hpp:145-148</code> 的索引一一对应。</li>
+  <li><b>接收模式</b>：确认 BSP 为定长 DMA（每 25 字节一次回调），而非 IDLE 触发。</li>
+  <li><b>初始化时机</b>：<code>getInstance()</code> 应在调度器启动前的 <code>RobotInit()</code> 中调用一次，避免多任务竞争 magic static 的初始化保护。</li>
+  <li><b>上层语义</b>：在 <code>robot_cmd</code> 中先判 <code>output.is_online</code>，再解释摇杆与拨杆；离线时走明确的失效分支，而非依赖「LOW = 安全」。</li>
+  <li><b>量程归一化</b>：注意 <code>[-852, +787]</code> 的非对称性，若需百分比，建议按 <code>/852</code>（下）与 <code>/787</code>（上）分别处理，或统一按 <code>/852</code> 并接受上侧不满量程。</li>
+</ol>
+
+<div class="callout warn">
+<b>关于本文档的性质</b>：以上为静态代码分析结论，未修改任何源文件。问题清单用于指导你自行决策，其中「阻塞」两项会直接导致无法编译或硬件冲突，建议优先处理。
+</div>
+
+
+<footer>
+FS-i6X 逐行讲解 · 基于 <code>modules/i6x</code> 实际源码（406 行）生成 · 行号与源文件严格对应
+</footer>
+</div>
+</body>
+</html>

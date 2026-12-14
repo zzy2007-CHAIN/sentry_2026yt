@@ -91,6 +91,7 @@ public:
      */
     HAL_StatusTypeDef calibrateGyro(uint16_t samples = 5000);
     bool IsDataValid() const { return data_valid_; }
+    bool IsWaitingForSample() const { return waiting_for_sample_; }
 
     /**
      * @brief 获取转换后的数据
@@ -134,6 +135,7 @@ private:
     float gyro_offset_[3] = {0, 0, 0};  ///< 陀螺仪零偏
     bool  offsets_init_ = false;        ///< 零偏是否已初始化
     bool spi_ok_ = true;                ///< 当前整次 SPI 采样是否成功
+    bool waiting_for_sample_ = false;
     bool data_valid_ = false;           ///< 包含硬件 ID、新样本和物理量检查
     bool hardware_ready_ = false;
     bool heater_ready_ = false;         ///< PID 初始化成功且启动流程未失败

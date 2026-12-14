@@ -17,8 +17,9 @@
  *   本文件的 POSITION/Velocity/TORQUE 常量也必须同步修改，否则收发会错位。
  */
 #include "DM4310.h"
+#include "arm_math.h"
 #include <algorithm> // std::clamp
-#include <cmath>     // PI 相关常量
+#include <cmath>
 #include <cstring>   // std::memset
 
 namespace Motor {
@@ -29,12 +30,10 @@ namespace {
 // 若驱动器固件修改了量程，这里也必须同步修改，否则收发会错位。
 // ============================================================================
 
-// 圆周率常量，用于位置量程（-π ~ +π）以及多圈跨圈判断。
-constexpr float PI = 12.5f;
-// 位置范围：-π ~ +π，对应单圈机械角，16bit 量化。
-// 16bit 可表示 0~65535，量程 2π 被均分为 65536 份，分辨率约 0.0000959 rad。
-constexpr float POSITION_MIN = -PI;
-constexpr float POSITION_MAX = PI;
+// MIT 协议位置范围为 ±12.5 rad；该范围不是圆周率。
+constexpr float POSITION_LIMIT = 12.5f;
+constexpr float POSITION_MIN = -POSITION_LIMIT;
+constexpr float POSITION_MAX = POSITION_LIMIT;
 
 // 速度范围：-30 ~ +30 rad/s，12bit 量化。
 // 12bit 可表示 0~4095，量程 60 rad/s 被均分为 4096 份，分辨率约 0.01465 rad/s。

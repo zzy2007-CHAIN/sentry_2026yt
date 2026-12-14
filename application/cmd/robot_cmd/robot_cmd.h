@@ -1,14 +1,14 @@
 /**
  * @file robot_cmd.h
- * @brief 从 cmd_main/robot_cmd.c 移植，保留原函数名、控制缓冲和任务执行顺序。
- * @note 本次只修改 robot_cmd.cpp/.h。
+ * @brief 函数名、控制缓冲和任务执行顺序。
+ * @note
  *       RobotInit 已调用 USB_GPS_Init，本模块不再重复初始化通信。
  *       接入时在 CoomTask 的 robotControlMutexHandle 内，用 RobotCMDTask()
  *       替换 comm.Update()/comm.Send()，仍保留 RobotTask 的 Dyaw::RunControl()。
  *       不能同时运行两个命令入口；所有下列接口也须使用同一把控制锁。
  *
- *       拨杆照搬参考工程：s1 左、s2 右；左下右中选择遥控，左下右上选择上位机；
- *       双下急停，其余档位保持已选控制源。遥控测试档位见 robot_ctrl()。
+ *       富斯 A/B/C/D 全 HIGH 选择上位机，其余组合按 robot_ctrl 分支处理；
+ *       A高/B低/C低/D高急停；A低/B高/D低配合 C低/中控制折叠及小云台。
  */
 #ifndef SENTRY_YT2026_ROBOT_CMD_H
 #define SENTRY_YT2026_ROBOT_CMD_H
@@ -16,10 +16,9 @@
 #include <cstdint>
 #include "robot_def.h"
 #include "USB_GPS.h"
-#include "DR16.h"
+// #include "DR16.h" // DR16 暂停使用。
 #include "INS_Task.h"
 #include "Dyaw.h"
-#include "robot_angle.h"
 #include "usbd_cdc_if.h"
 #include <algorithm>
 #include <cmath>
@@ -47,10 +46,10 @@ void Sentry_adec_cmd_Send(void); ///< 500ms 节点开放待购买请求，实际
  * 以下角度保持参考工程的 deg，角速度 deg/s；调用 Dyaw 时统一转 rad。
  */
 struct RobotCMD_GimbalCmd_s {
-    float big_yaw = 0.0f; ///< 大 yaw 世界角度目标，deg，角度模式有效
-    float small_yaw = 0.0f; ///< 小 yaw 最终目标，deg；扫描时已在 CMD 中生成往返轨迹
-    float pitch = 0.0f; ///< pitch 最终目标，deg；按参考机构约定限位在 [-20, 13.4]
-    float gimbal_wz = 0.0f; ///< 大 yaw 世界角速度目标，deg/s，速度模式有效
+    float Dyaw = 0.0f; ///< 大 yaw 世界角度目标，deg，角度模式有效
+    float Xyaw = 0.0f; ///< 小 yaw 最终目标，deg；扫描时已在 CMD 中生成往返轨迹
+    float Xpitch = 0.0f; ///< pitch 最终目标，deg；按参考机构约定限位在 [-20, 13.4]
+    float Dyaw_wz = 0.0f; ///< 大 yaw 世界角速度目标，deg/s，速度模式有效
     uint8_t gimbal_mode = GIMBAL_ZERO_FORCE; ///< 0 零力，1 世界角度，2 世界角速度
     uint8_t is_enable4310 = 0U; ///< 上层输出许可，仍需满足 Dyaw 零位/在线/姿态有效条件
     uint32_t cmd_cnt = 0U; ///< 任务每周期递增的命令序号，非 USB 协议字段
@@ -58,17 +57,20 @@ struct RobotCMD_GimbalCmd_s {
 
 /** 功能板业务指令缓存；它不是 USB/CAN 线上结构体，不可直接当作协议字节发送。 */
 struct RobotCMD_FunctionCmd_s {
-    shoot_mode_e shoot_mode = SHOOT_OFF; ///< 发射开关，执行模块还须处理自身热量与电机保护
+    shoot_mode_e shoot_mode = SHOOT_OFF;          ///< 发射开关，执行模块还须处理自身热量与电机保护
     friction_mode_e friction_mode = FRICTION_OFF; ///< 摩擦轮开关，与拨弹开关独立
-    uint8_t fire_mode = 0U;          ///< 参考工程默认连发
-    float shoot_rate = 0.0f;         ///< 发/s
-    uint8_t bullet_speed = 20U;      ///< 参考工程发射目标弹速，m/s
-    uint8_t isEnable_elevator = 0U;  ///< 0 失能，1 位置控制，2 校准
-    uint8_t elevator_height_target = 0U; ///< mm
+    uint8_t fire_mode = 0U;                       ///< 参考工程默认连发
+    float shoot_rate = 0.0f;                      ///< 发/s
+    uint8_t bullet_speed = 20U;                   ///< 参考工程发射目标弹速，m/s
+    uint8_t isEnable_elevator = 0U;               ///< 0 失能，1 位置控制，2 校准
+    uint8_t elevator_height_target = 0U;          ///< mm
+    bool fold_requested = false;                  ///< 富斯折叠保持请求；false 时执行层按顺序回零
+    float Xyaw_step_rad = 0.0f;                   ///< 本周期小 yaw 手动增量，仅在折叠到位后由执行层消费
+    float Xpitch_step_rad = 0.0f;                 ///< 本周期小 pitch 手动增量，仅在折叠到位后由执行层消费
 };
 
 /**
- * 小云台、发射、升降模块当前不存在，执行模块从下列接口取最终指令。
+ * 折叠与小云台机构复用 fold.cpp 的三轴执行流程；发射模块通过最终命令接口接入。
  * 返回对象由命令层持有，下一次 RobotCMDTask 会更新；读取时持有同一把控制锁。
  * 底盘命令单位是 mm/s、0.01rad/s、0.01deg，与云台命令的 deg/deg/s 不同。
  */
@@ -78,12 +80,11 @@ const Chassis_Ctrl_Cmd_s& RobotCMDGetChassisCommand();
 uint8_t RobotCMDGetRequestedPose(); ///< 裁判自主决策姿态：3 移动、1 攻击、2 防御
 
 /**
- * @brief 更新小云台和升降实际反馈，供扫描换向及 0x60 回传使用。
- * @param small_yaw_deg 小 yaw 电机反馈角，deg，使用参考机构方向；USB 回传时会取反。
- * @param pitch_deg pitch 实际角，deg，不是扫描范围或期望角。
- * @param height_mm 升降实际高度，mm，不是目标高度。
+ * @brief 更新小云台实际反馈，供扫描换向及 0x60 回传使用；同时缓存升降高度。
+ * @param Xyaw_deg 小 yaw 电机反馈角，deg，使用参考机构方向；USB 回传时会取反。
+ * @param Xpitch_deg pitch 实际角，deg，不是扫描范围或期望角。
  */
-void RobotCMDSetGimbalFeedback(float small_yaw_deg, float pitch_deg, uint8_t height_mm);
+void RobotCMDSetGimbalFeedback(float Xyaw_deg, float Xpitch_deg);
 /** @brief 更新实际姿态：0 移动、1 攻击、2 防御；与请求接口的裁判编码区分。 */
 void RobotCMDSetRobotPose(uint8_t actual_pose);
 /** @brief 填入已解析的赛事反馈；500ms 内未更新时会触发对应比赛/发射保护。 */

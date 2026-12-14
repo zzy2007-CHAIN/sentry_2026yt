@@ -51,8 +51,11 @@ HAL_StatusTypeDef InertialSystem::init() {
  * @brief 系统主循环：使用 DWT 计算真实 dt -> 采集 -> 滤波 -> 异常值剔除 -> EKF 解算 -> 算圈
  */
 void InertialSystem::update() {
-    att_.valid = false;
-    if (!initialized_) return;
+    if (!initialized_)
+    {
+        att_.valid = false;
+        return;
+    }
     // A. 使用 DWT (数据观察点和跟踪寄存器) 计算真实 dt，防止 RTOS 任务调度不稳定带来的积分误差
     const uint64_t now_us = DWT_GetTimeline_us();
     float dt = kDtDefault_;
@@ -62,11 +65,25 @@ void InertialSystem::update() {
         // 限幅保护：如果系统卡顿导致 dt 过大，会造成积分爆炸，因此将 dt 强制限制在安全区间内
         dt = Math_Constrain(dt, kDtMin_, kDtMax_);
     }
-    last_update_timestamp_us_ = now_us;
+    // last_update_timestamp_us_ = now_us;
 
     // B. 采集 IMU 数据
+    // imu_.update(dt);
+    // if (!imu_.IsDataValid()) return; // 读取失败时不积分旧角速度，也不刷新通信时间戳
+    // auto& imu_data = imu_.getData();
     imu_.update(dt);
-    if (!imu_.IsDataValid()) return; // 读取失败时不积分旧角速度，也不刷新通信时间戳
+
+    if (!imu_.IsDataValid())
+    {
+        // 仅正常等待新样本时，允许短暂沿用已有姿态。
+        att_.valid = att_.valid &&
+                     imu_.IsWaitingForSample() &&
+                     HAL_GetTick() - att_.sample_tick <= 20U;
+        return;
+    }
+
+    last_update_timestamp_us_ = now_us;
+    att_.valid = false;
     auto& imu_data = imu_.getData();
 
     // C. 加速度低通滤波

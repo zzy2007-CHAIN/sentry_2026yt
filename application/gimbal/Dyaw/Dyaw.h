@@ -11,11 +11,11 @@
 #define BASIC_FRAMEWORKSB_2026_DYAW_H
 
 #include "DM4310.h"
-#include "DR16.h"
 #include "chassis.h"
 #include <cmath>
-#include "robot_angle.h"
+#include "arm_math.h"
 #include "robot_comm.h"
+#include "i6xconfig.hpp"
 
 
 /**
@@ -25,8 +25,8 @@
 namespace Dyaw_4310{
     struct DyawDate
     {
+        float world_yaw_speed;         // IMU yaw角速度，rad/s
         float relative_angle;          ///< 相对底盘的单圈角度，范围 [-PI, PI)，单位 rad
-        float real_angle;              ///< 相对底盘的单圈角度，范围 [-PI, PI)，单位 rad
         float world_yaw;               ///< 云台在世界坐标系（云台板 IMU 上电参考系）下的 yaw，[-PI,PI)，rad；无效为 NaN
         float total_angle;             ///< 相对软件零位的连续角度，单位 rad
         float real_speed;              ///< yaw 轴实际角速度，单位 rad/s
@@ -52,28 +52,24 @@ public:
         return instance;
     }
 
-    /** @brief 析构函数 */
     ~Dyaw() = default;
 
-    /**
-     * @brief 初始化 yaw 电机及 MIT 参数
-     * @details 注册 DM4310，并发送进入电机控制模式的命令。
-     */
+    //初始化 yaw 电机及 MIT 参数
     void Init();
 
-    /** @brief RobotTask 周期入口：读取本板姿态、收底盘反馈、处理遥控并发送电机力矩。 */
+    // RobotTask 周期入口：读取本板姿态、收底盘反馈、处理遥控并发送电机力矩
     void RunControl();
 
-    /** @brief 仅初始化本板 yaw 电机；底盘电机由底盘板初始化。 */
+    //仅初始化本板 yaw 电机；底盘电机由底盘板初始化
     void InitRobotControl();
 
-    /** @brief 写入本板 IMU yaw，单位 rad，供电机角度环使用。 */
+    //写入本板 IMU yaw，单位 rad，供电机角度环使用
     void SetImuYaw(float yaw_rad);
 
-    /** @brief 获取本板 yaw 控制是否已初始化。 */
+    //获取本板 yaw 控制是否已初始化
     bool IsRobotControlInitialized() const { return robot_control_initialized; }
 
-    /** @brief 读取遥控器、更新本板 yaw 目标，并向底盘板发送运动命令。 */
+    //读取遥控器、更新本板 yaw 目标，并向底盘板发送运动命令
     void UpdateRobotControl();
 
     /**
@@ -95,11 +91,17 @@ public:
      *          内部自动处理死区、双拨杆急停、
      *          遥控失联处理；IMU 无效时关闭 yaw 输出。
      */
-    void UpdateRemoteControl(const RC_Ctl_t& remote,
-                             bool remote_online,
-                             float chassis_omega,
-                             float dt,
-                             uint16_t yaw_wheel = RC_CH_VALUE_OFFSET);
+//     void UpdateRemoteControl(const RC_Ctl_t& remote,
+//                              bool remote_online,
+//                              float chassis_omega,
+//                              float dt,
+//                              uint16_t yaw_wheel = RC_CH_VALUE_OFFSET);
+
+    void UpdateI6xRemote(
+    const FSi6XConfig::Output& rc,
+    bool run,
+    const modules::InertialSystem::Attitude& imu,
+    float dt);
 
     /** @brief 设置 yaw 输出许可；驱动器在 Init() 中上电使能。 */
     void SetEnable(bool enable);
@@ -209,14 +211,14 @@ private:
     /** @brief 数值限幅 */
     static float Constrain(float value, float min, float max);
 
-    /** @brief 将 DR16 通道值转换为 [-1, 1] 并滤除中位抖动 */
-    static float NormalizeRemoteChannel(uint16_t raw);
+//     /** @brief 将 DR16 通道值转换为 [-1, 1] 并滤除中位抖动 */
+//     static float NormalizeRemoteChannel(uint16_t raw);
 
-    /** @brief 检查拨杆值是否属于 DR16 的三种有效状态 */
-    static bool IsValidRemoteSwitch(uint8_t value);
+//     /** @brief 检查拨杆值是否属于 DR16 的三种有效状态 */
+//     static bool IsValidRemoteSwitch(uint8_t value);
 
-    /** @brief 双拨杆同时向上时选择底盘与云台分离模式 */
-    static bool IsSeparatedMode(const RC_Ctl_t& remote);
+//     /** @brief 双拨杆同时向上时选择底盘与云台分离模式 */
+//     static bool IsSeparatedMode(const RC_Ctl_t& remote);
 
     /** @} */
 
@@ -239,33 +241,35 @@ private:
     bool initialized = false;        ///< 类初始化完成标志
     bool zero_position_valid = false;///< 软件零位有效标志
     bool robot_control_initialized = false; ///< 底盘和 yaw 均已注册
+    //正前方对齐时实测的编码器角度。
+    static constexpr float DYAW_ZERO_RAD =0.0f;
 
-    RC_Ctl_t remote_data{};           ///< 最近一帧有效遥控器数据
-    uint16_t remote_yaw_wheel = RC_CH_VALUE_OFFSET; ///< 左拨轮，来自 DBUS 原始帧
-    uint32_t last_remote_frame_count = 0U;
-    uint32_t last_remote_tick = 0U;  ///< 最近一帧的接收时间，单位 ms
+//     RC_Ctl_t remote_data{};           ///< 最近一帧有效遥控器数据
+//     uint16_t remote_yaw_wheel = RC_CH_VALUE_OFFSET; ///< 左拨轮，来自 DBUS 原始帧
+//     uint32_t last_remote_frame_count = 0U;
+//     uint32_t last_remote_tick = 0U;  ///< 最近一帧的接收时间，单位 ms
 
 
     /** @name DM4310 MIT 参数 */
     /** @{ */
-    float DYaw_MIT_Kp = 25.0f;             ///< MIT 位置增益，范围 [0, 500]0]
-    float DYaw_MIT_Kd = 1.0f;              ///< MIT 速度增益，范围 [0, 5]
-    float DYaw_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
+    float DYaw_MIT_Kp = 2.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float DYaw_MIT_Kd = 0.0f;              ///< MIT 速度增益，范围 [0, 5]
+    float DYaw_Direction = -1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
     float DYaw_Min_Angle = -12.5f;      ///< yaw 最小机械角，单位 rad
     float DYaw_Max_Angle = 12.5f;       ///< yaw 最大机械角，单位 rad
     float DYaw_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
     float DYaw_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度
     /** @} */
-    /** @name DR16 yaw 控制参数 */
-    /** @{ */
-    static constexpr int32_t Remote_Deadband = 15;
-    static constexpr float Remote_Max_Value = 660.0f;
-    static constexpr float Max_Yaw_Speed = 4.0f; ///< 最大云台空间角速度，单位 rad/s
-    static constexpr float Max_Chassis_Speed = 1500.0f; ///< 最大平移速度，单位 mm/s
-    static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
-    static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
-    static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
-    /** @} */
+//     /** @name DR16 yaw 控制参数 */
+//     /** @{ */
+//     static constexpr int32_t Remote_Deadband = 15;
+//     static constexpr float Remote_Max_Value = 660.0f;
+//     static constexpr float Max_Yaw_Speed = 4.0f; ///< 最大云台空间角速度，单位 rad/s
+//     static constexpr float Max_Chassis_Speed = 1500.0f; ///< 最大平移速度，单位 mm/s
+//     static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
+//     static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
+//     static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
+//     /** @} */
     /** @name MIT 协议量程，必须与 DM4310 驱动保持一致 */
     /** @{ */
     static constexpr float DYaw_MIT_Position_Min = -12.5f;
@@ -276,5 +280,8 @@ private:
     static constexpr float DYaw_MIT_Torque_Max = 10.0f;
     /** @} */
 };
+
+// 由遥控采样任务调用；Dyaw 单例在本模块实现中获取。
+void DyawControlTaskStep();
 
 #endif // BASIC_FRAMEWORKSB_2026_DYAW_H
