@@ -59,7 +59,7 @@ void Xpicth::Init()
     xpitch_conf.dm_params = {
         .pos_set = 0.0f,
         .vel_set = 0.0f,
-        .tor_set = 0.0f,
+        .tor_set = 8.0f,
         .kp_set = XPITCH_MIT_Kp,
         .kd_set = XPITCH_MIT_Kd,
         .mode = Motor::DMControlMode::POSITION_SPEED,

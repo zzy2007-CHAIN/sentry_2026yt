@@ -16,9 +16,6 @@
  *       17  对外接口
  */
 #include "robot_cmd.h"
-#include "arm_math.h"
-#include "i6x_control.hpp"
-#include "fold.h"
 
 extern modules::InertialSystem::Attitude attitude; // 只声明
 using std::abs; // 同时使用整型/浮点型绝对值重载，供摇杆死区和角度判断使用
@@ -182,27 +179,45 @@ static float NormalizeDeg(float angle) { return std::remainder(angle, 360.0f); }
  *       实测偏角，供底盘坐标变换与跟随误差使用。
  * ------------------------------------------------------------------------- */
 /** 只适配本工程反馈来源，不在命令层重复初始化电机或执行电机闭环。 */
-static void FetchFeedback() {
-    const uint32_t now = HAL_GetTick();
-    rc_data = ReceiveI6xSnapshot();
+// static void FetchFeedback() {
+//     const uint32_t now = HAL_GetTick();
+//     rc_data = ReceiveI6xSnapshot();
+//     remote_online = rc_data.is_online;
+//     // 富斯驱动已在快照中维护在线状态，IMU 单独原子复制。
+//     const uint32_t irq = __get_PRIMASK();
+//     __disable_irq();
+//     const auto sample = attitude;
+//     __set_PRIMASK(irq);
+//     if (sample.valid && std::isfinite(sample.yaw_rad)) imu_data = sample;
+//     auto& yaw = Dyaw::Instance();
+//     // IMU 样本超过 100ms 后传 NaN，让 Dyaw 的有效性检查阻止使用过期世界角。
+//     yaw.SetImuYaw(imu_data.valid && now-imu_data.sample_tick <= 100U
+//         ? imu_data.yaw_rad : std::numeric_limits<float>::quiet_NaN());
+//     yaw.Update();
+//     robot_angle::Instance().Update(sample);
+//     if (robot_angle::Instance().IsChassisOnline())
+//         chassis_fetch_data = robot_angle::Instance().GetChassisFeedback();
+//     gimbal_fetch_data.Dyaw_motor_single_round_angle = yaw.GetRelativeAngle()*RAD_2_DEGREE;
+//     gimbal_fetch_data.gimbal_imu_data.Dyaw = yaw.GetData().world_yaw*RAD_2_DEGREE;
+//     gimbal_fetch_data.gimbal_imu_data.DyawTotalAngle = imu_data.yaw_total;
+// }
+    static void FetchFeedback() {
+    const auto& input = I6xControl::GetState();
+    rc_data = input.rc;
     remote_online = rc_data.is_online;
-    // 富斯驱动已在快照中维护在线状态，IMU 单独原子复制。
-    const uint32_t irq = __get_PRIMASK();
-    __disable_irq();
-    const auto sample = attitude;
-    __set_PRIMASK(irq);
-    if (sample.valid && std::isfinite(sample.yaw_rad)) imu_data = sample;
-    auto& yaw = Dyaw::Instance();
-    // IMU 样本超过 100ms 后传 NaN，让 Dyaw 的有效性检查阻止使用过期世界角。
-    yaw.SetImuYaw(imu_data.valid && now-imu_data.sample_tick <= 100U
-        ? imu_data.yaw_rad : std::numeric_limits<float>::quiet_NaN());
-    yaw.Update();
-    robot_angle::Instance().Update(sample);
-    if (robot_angle::Instance().IsChassisOnline())
-        chassis_fetch_data = robot_angle::Instance().GetChassisFeedback();
-    gimbal_fetch_data.Dyaw_motor_single_round_angle = yaw.GetRelativeAngle()*RAD_2_DEGREE;
-    gimbal_fetch_data.gimbal_imu_data.Dyaw = yaw.GetData().world_yaw*RAD_2_DEGREE;
-    gimbal_fetch_data.gimbal_imu_data.DyawTotalAngle = imu_data.yaw_total;
+
+    if (input.imu.valid && std::isfinite(input.imu.yaw_rad)) {
+        imu_data = input.imu;
+    }
+
+    const auto& yaw = Dyaw::Instance();
+    gimbal_fetch_data.Dyaw_motor_single_round_angle =
+        yaw.GetRelativeAngle() * RAD_2_DEGREE;
+
+    const auto& chassis = robot_angle::Instance();
+    if (chassis.IsChassisOnline()) {
+        chassis_fetch_data = chassis.GetChassisFeedback();
+    }
 }
 
 /** 获取云台相对底盘的实际偏角，供底盘速度坐标变换与跟随误差计算。 */
@@ -313,7 +328,7 @@ USB_GPS_Send_60_RealTime_s ucs_season_60_fed{}; // 0x60：姿态、实际速度�
 USB_GPS_Send_61_NonRealTime_s ucs_normal_61_fed{}; // 0x61：模式、实际姿态、受击和弹速反馈
 USB_GPS_Send_62_MatchStatus_s ucs_game_62_fed{}; // 0x62：由外部裁判模块填入赛事状态
 USB_GPS_Send_63_Radar_s ucs_location_63_fed{}; // 0x63：由外部雷达模块填入约定的原始载荷
-
+USB_GPS_Send_64_Remote_s ucs_remote_64_fed{};
 
 
 /* ---------------------------------------------------------------------------
@@ -355,7 +370,7 @@ void UCS_CmdHandle(void) {
         const float big_yaw = gimbal.Dyaw_mode == USB_GPS_BIG_YAW_ANGLE
             ? gimbal.Dyaw.Dyaw_angle : gimbal.Dyaw.Dyaw_wz;
         // 同一个字段在角度/速度模式下含义不同；非有限值、非法弹频和扫描参数不执行。
-        const bool valid = std::isfinite(big_yaw) && gimbal.bull_freq <= 20U &&
+        const bool valid = std::isfinite(big_yaw) && gimbal.bull_freq <= 30U &&
             (aim ? (std::isfinite(gimbal.gimbal_aim.Xyaw_aim) && std::isfinite(gimbal.gimbal_aim.Xpitch_aim))
                  : (std::isfinite(gimbal.gimbal_scan.Xyaw_scan) && std::isfinite(gimbal.gimbal_scan.Xyaw_range) &&
                     gimbal.gimbal_scan.Xyaw_range >= 0 && gimbal.gimbal_scan.Xpitch_ward <= 1U));
@@ -528,12 +543,12 @@ void GimbalBuff_Handler(void) {  // 云台中间缓冲 -> 云台顶层指令
         static float pitch_min = 0;  // pitch 扫描下界
         switch (gimbal_ctrl_buff.Xpitch_ward) {  // 依据挡位选择扫描范围
         case 0: //低挡位
-            pitch_max = 0.0f;  // 上界取 12.4°，接近机械上限
-            pitch_min = 0.0f;  // 下界取 -5°，覆盖近处目标
+            pitch_max = 0.0f;
+            pitch_min = 0.0f;
             break;
         case 1: //高挡位
-            pitch_max = 0.0f;  // 上界 8°
-            pitch_min = 0.0f;  // 下界 -19.4°，覆盖远处高处目标
+            pitch_max = 0.0f;
+            pitch_min = 0.0f;
             break;
         default:  // 非法档位在 UCS_CmdHandle 中已被拒绝
             break;
@@ -858,7 +873,7 @@ void Vision_fed_data(void) {
         ucs_season_60_fed.speed_y = (-chassis_fetch_data.rec_vx*s+chassis_fetch_data.rec_vy*c)*0.001f;
     }
     if (imu_data.valid && HAL_GetTick()-imu_data.sample_tick <= 100U) {
-        ucs_season_60_fed.speed_w = imu_data.gyro_rad[2];
+        ucs_season_60_fed.speed_w = yaw.GetData().world_yaw_speed;
         // 参考车 166.14deg 是其安装角，不能照搬到本车；使用本板实际 roll/pitch 旋转。
         const float cp = std::cos(imu_data.pitch_rad), sp = std::sin(imu_data.pitch_rad);
         const float cr = std::cos(imu_data.roll_rad), sr = std::sin(imu_data.roll_rad);
@@ -868,6 +883,13 @@ void Vision_fed_data(void) {
         ucs_season_60_fed.speed_w = 0;
         ucs_season_60_fed.accel_x = ucs_season_60_fed.accel_y = 0;
     }
+
+    if (!std::isfinite(ucs_season_60_fed.accel_x) ||
+    !std::isfinite(ucs_season_60_fed.accel_y)) {
+        ucs_season_60_fed.accel_x = 0.0f;
+        ucs_season_60_fed.accel_y = 0.0f;
+    }
+
     switch (chassis_ctrl_buff.chassis_mode_send) {
     case CHASSIS_FOLLOW_GIMBAL_YAW: ucs_normal_61_fed.chassis_mode = USB_GPS_CHASSIS_FOLLOW; break;
     case CHASSIS_ROTATE: ucs_normal_61_fed.chassis_mode = USB_GPS_CHASSIS_SPIN; break;
@@ -878,42 +900,240 @@ void Vision_fed_data(void) {
         ucs_normal_61_fed.gimbal_mode = gimbal_ctrl_buff.sentry_mode == SNAK_MODE ? USB_GPS_GIMBAL_SCAN : USB_GPS_GIMBAL_AIM;
 
     // 参考 USBTransmit 可拼包，USB_GPS 每次只发一帧，因此到期帧轮转发送、BUSY 留待重试。
-    // 0x60 按协议 400Hz：1kHz 调度下 3/2ms 交替，其余为 100/10/1Hz。
-    static uint32_t last_tick = HAL_GetTick(); // 上次调度时间，首次调用建立基准
-    static uint32_t phase[4]{}; // 各帧周期剩余相位，单位 0.5ms，保留不能整除的余量
-    static bool pending[4]{}; // 各帧是否到期；使用标志而非队列，避免断线时堆积过期帧
-    static uint8_t next_slot = 0; // 上次成功发送后的下一个轮转起点，保证低频帧有发送机会
-    const uint32_t periods[4] = {5U, 20U, 200U, 2000U}; // 单位 0.5ms
-    const uint32_t now = HAL_GetTick(), elapsed = now-last_tick;
-    last_tick = now;
-    for (uint8_t i=0;i<4;++i) {
-        // 先转为 64 位再累计，避免长时间任务暂停导致 elapsed*2 溢出。
-        const uint64_t total = phase[i]+static_cast<uint64_t>(elapsed)*2U;
-        if (total >= periods[i]) pending[i] = true;
-        phase[i] = static_cast<uint32_t>(total%periods[i]);
+        // 0x64：反馈遥控器拨杆状态。
+    // 每次先清零，button2~5 暂未使用；遥控器离线时也全部发 0。
+    ucs_remote_64_fed = {};
+    if (remote_online) {
+        const auto& sw = rc_data.switch_position;
+
+        const bool a_high =sw[FSi6XConfig::SWA] == FSi6XConfig::SWITCH_HIGH;
+        const bool b_high =sw[FSi6XConfig::SWB] == FSi6XConfig::SWITCH_HIGH;
+        const bool d_high =sw[FSi6XConfig::SWD] == FSi6XConfig::SWITCH_HIGH;
+
+        ucs_remote_64_fed.button0 = a_high ? 1U : 0U;
+        ucs_remote_64_fed.button1 = b_high ? 1U : 0U;
+        ucs_remote_64_fed.button2 =sw[FSi6XConfig::SWC] == FSi6XConfig::SWITCH_HIGH ? 1U : 0U;
+        ucs_remote_64_fed.button6 = (a_high && d_high) ? 1U : 0U;
     }
-    if (!referee_received) pending[2] = false;
-    if (!radar_received) pending[3] = false;
-    for (uint8_t n=0;n<4;++n) {
-        const uint8_t slot = (next_slot+n)%4U;
-        if (!pending[slot]) continue;
-        uint8_t status = USBD_FAIL;
-        switch (slot) {
-        case 0: status = USB_GPS_SendRealTime(&ucs_season_60_fed); break;
-        case 1: status = USB_GPS_SendNonRealTime(&ucs_normal_61_fed); break;
-        case 2: status = USB_GPS_SendMatchStatus(&ucs_game_62_fed); break;
-        case 3: status = USB_GPS_SendRadar(&ucs_location_63_fed); break;
+
+    // 五种反馈共用原来的 USB 发送调度。
+    // 0x60/61/62/63 保持 400/100/10/1Hz，0x64 按 V4.1.0 为 1Hz。
+    constexpr uint8_t feedback_count = 5U;
+
+    static uint32_t last_tick = HAL_GetTick();
+    static uint32_t phase[feedback_count]{};
+    static bool pending[feedback_count]{};
+    static uint8_t next_slot = 0;
+
+    // 单位为 0.5ms，依次对应 0x60、0x61、0x62、0x63、0x64。
+    const uint32_t periods[feedback_count] = {
+        5U, 20U, 200U, 2000U, 2000U
+    };
+
+    const uint32_t now = HAL_GetTick();
+    const uint32_t elapsed = now - last_tick;
+    last_tick = now;
+
+    for (uint8_t i = 0; i < feedback_count; ++i) {
+        const uint64_t total =
+            phase[i] + static_cast<uint64_t>(elapsed) * 2U;
+
+        if (total >= periods[i]) {
+            pending[i] = true;
         }
+
+        phase[i] = static_cast<uint32_t>(total % periods[i]);
+    }
+
+    // if (!referee_received) pending[2] = false;
+    // if (!radar_received) pending[3] = false;
+    pending[1] = false; // 暂停 0x61
+    pending[2] = false; // 暂停 0x62
+    pending[3] = false; // 暂停 0x63
+
+    for (uint8_t n = 0; n < feedback_count; ++n) {
+        const uint8_t slot = (next_slot + n) % feedback_count;
+        if (!pending[slot]) continue;
+
+        uint8_t status = USBD_FAIL;
+
+        switch (slot) {
+        case 0:
+            status = USB_GPS_SendRealTime(&ucs_season_60_fed);
+            break;
+
+        case 1:
+            status = USB_GPS_SendNonRealTime(&ucs_normal_61_fed);
+            break;
+
+        case 2:
+            status = USB_GPS_SendMatchStatus(&ucs_game_62_fed);
+            break;
+
+        case 3:
+            status = USB_GPS_SendRadar(&ucs_location_63_fed);
+            break;
+
+        case 4:
+            status = USB_GPS_SendRemote(&ucs_remote_64_fed);
+            break;
+        }
+
         if (status == USBD_OK) {
             pending[slot] = false;
-            next_slot = (slot+1U)%4U;
-            if (slot == 1U && hurt_frames_left != 0U) --hurt_frames_left;
+            next_slot = (slot + 1U) % feedback_count;
+
+            if (slot == 1U && hurt_frames_left != 0U) {
+                --hurt_frames_left;
+            }
         }
-        // BUSY/FAIL 时不清 pending，下次仍有机会发送；本周期最多提交一帧。
+
+        // BUSY/FAIL 保留待发送标志，下次重试；每次最多提交一帧。
         return;
     }
 }
 
+void RobotNavigationControlStep(void)
+{
+    static bool was_host_mode = false;
+    // static uint32_t entry_gimbal_tick = 0U;
+    static uint32_t entry_chassis_tick = 0U;
+
+    I6xControl::UpdateInput();
+    auto& input = I6xControl::GetState();
+    const auto& sw = input.rc.switch_position;
+
+    const bool host_mode = input.rc.is_online &&
+        sw[FSi6XConfig::SWC] == FSi6XConfig::SWITCH_HIGH;
+    const bool entered_host_mode = host_mode && !was_host_mode;
+
+    if (host_mode != was_host_mode) {
+        input.dyaw_tracking = false;
+    }
+    was_host_mode = host_mode;
+
+    if (!host_mode) {
+        DyawControlTaskStep();
+        ChassisI6xRemoteTaskStep();
+        FoldI6xRemoteTaskStep();
+        ShootI6xRemoteTaskStep();
+        return;
+    }
+
+    Shoot::Instance().UpdateI6xRemote(input.rc, false, input.dt);
+    FoldI6xRemoteTaskStep(false);
+    const auto& host = vision_data;
+    const auto& move = host.chassis_cmd;
+
+    const bool estop =
+        sw[FSi6XConfig::SWA] == FSi6XConfig::SWITCH_HIGH &&
+        sw[FSi6XConfig::SWD] == FSi6XConfig::SWITCH_HIGH;
+
+    // 进入 MID 或急停解除后，要求收到新的 0x11。
+    if (entered_host_mode || estop) {
+        entry_chassis_tick = host.last_chassis_rx_ms;
+    }
+
+    auto& yaw = Dyaw::Instance();
+    if (!yaw.IsRobotControlInitialized()) {
+        yaw.InitRobotControl();
+    }
+    const FSi6XConfig::Output neutral_rc{};
+    yaw.UpdateI6xRemote(neutral_rc, false, input.imu, input.dt);
+    yaw.RunControl();
+
+    auto& chassis = robot_angle::Instance();
+    chassis.Update(input.imu);
+
+    //上位机控制底盘的安全检查，超时或异常则不输出底盘命令
+    constexpr uint32_t timeout_ms = 100U;
+    constexpr float max_speed = 3.0f; // 保留当前台架限速，m/s
+
+
+
+    const uint32_t now = HAL_GetTick();
+    const float relative_yaw = yaw.GetRelativeAngle(); // 云台相对底盘的实测角，rad
+    const bool relative_yaw_valid =
+        yaw.IsOnline() && std::isfinite(relative_yaw);
+
+
+
+    const bool mode_valid =
+        move.chassis_mode <= USB_GPS_CHASSIS_SEPARATE;
+    const bool follow_angle_valid =
+        move.chassis_mode != USB_GPS_CHASSIS_FOLLOW ||
+        std::isfinite(move.follow_gimbal_angle);
+
+    const bool chassis_run =
+        input.run && !estop &&
+        host.chassis_id != 0U &&
+        host.last_chassis_rx_ms != entry_chassis_tick &&
+        now - host.last_chassis_rx_ms <= timeout_ms &&
+        chassis.IsChassisOnline() && relative_yaw_valid &&
+        std::isfinite(move.vx) && std::isfinite(move.vy) &&
+        mode_valid && follow_angle_valid;
+
+    Chassis_Ctrl_Cmd_s cmd{};
+    cmd.chassis_mode = CHASSIS_NO_FOLLOW;
+    cmd.loader_mode = LOAD_STOP;
+
+    if (relative_yaw_valid)
+    {
+        // 真实编码器差角，CAN 单位为 0.01°。
+        cmd.offset_angle = static_cast<int16_t>(
+            std::lround(relative_yaw * RAD_2_DEGREE * 100.0f));
+    }
+
+    if (chassis_run)
+    {
+        cmd.vx = static_cast<int16_t>(
+            std::clamp(move.vx, -max_speed, max_speed) * 1000.0f);
+        cmd.vy = static_cast<int16_t>(
+            std::clamp(move.vy, -max_speed, max_speed) * 1000.0f);
+
+        switch (move.chassis_mode)
+        {
+            case USB_GPS_CHASSIS_FOLLOW:
+            {
+                constexpr float two_pi = 2.0f * PI;
+                constexpr float follow_kp = 3.0f;
+                constexpr float max_follow_speed = 4.0f; // rad/s
+                constexpr float follow_deadband = 0.04f; // rad
+
+                const float target = std::remainder(
+                    move.follow_gimbal_angle, two_pi);
+
+                // 实测是云台相对底盘，目标是底盘相对云台。
+                const float error = std::remainder(
+                    relative_yaw + target, two_pi);
+
+                if (std::fabs(error) > follow_deadband)
+                {
+                    const float omega = std::clamp(
+                        follow_kp * error,
+                        -max_follow_speed,
+                         max_follow_speed);
+
+                    cmd.wz = static_cast<int16_t>(
+                        std::lround(omega * 100.0f));
+                }
+                break;
+            }
+
+            case USB_GPS_CHASSIS_SPIN:
+                // 复用当前遥控小陀螺的转速设定。
+                cmd.wz = static_cast<int16_t>(
+                    std::lround(I6xControl::kSpinSpeed * 100.0f));
+                break;
+
+            case USB_GPS_CHASSIS_SEPARATE:
+                cmd.wz = 0;
+                break;
+        }
+    }
+
+    chassis.SendChassisCommand(cmd);
+}
 
 /* ---------------------------------------------------------------------------
  * 【模块 16】主任务调度
@@ -922,27 +1142,29 @@ void Vision_fed_data(void) {
  * ------------------------------------------------------------------------- */
 /** 主流程顺序直接沿用参考工程。 */
 void RobotCMDTask(void) {
-    if (!initialized) RobotCMDInit();
-    const uint32_t now = HAL_GetTick();
-    cmd_dt = std::min<uint32_t>(now-last_cmd_tick, 20U)*0.001f; // ms -> s，并限制暂停后的补积分步长
-    last_cmd_tick = now;
-    USB_GPS_Task(); // 从接收缓存解析完整帧，处理拆包/粘包和校验
-    USB_GPS_GetCtrlData(vision_recv_data, 1U); // 原子取快照并清除协议层更新标志
+    // if (!initialized) RobotCMDInit();
+    // const uint32_t now = HAL_GetTick();
+    // cmd_dt = std::min<uint32_t>(now-last_cmd_tick, 20U)*0.001f; // ms -> s，并限制暂停后的补积分步长
+    // last_cmd_tick = now;
+    USB_GPS_GetCtrlData(vision_recv_data, 0U); // 原子取快照并清除协议层更新标志
     FetchFeedback(); // 更新遥控、IMU、云台偏角和底盘实际反馈
-    Sentry_adec_Handler(); // 同步实际哨兵姿态
-    gimbal_cmd_send.is_enable4310 = 1; // 本轮先提出许可，后续急停/就绪检查仍可禁止输出
-    robot_ctrl(); // 按当前控制源生成中间命令
-    ref_energy_handler(); // 应用现有裁判反馈与发射保护
-    GimbalBuff_Handler(); // 生成自瞄/扫描目标
+    // Sentry_adec_Handler(); // 同步实际哨兵姿态
+    // gimbal_cmd_send.is_enable4310 = 1; // 本轮先提出许可，后续急停/就绪检查仍可禁止输出
+    // robot_ctrl(); // 按当前控制源生成中间命令
+    // ref_energy_handler(); // 应用现有裁判反馈与发射保护
+    // GimbalBuff_Handler(); // 生成自瞄/扫描目标
     CalcOffsetAngle(); // 取得实际偏角，先于底盘命令转换
-    ChassisBuff_Handler(); // 将中间速度、偏角和模式转成本工程 CAN 格式
-    EmergencyHandler(); // 在任何发布之前统一处理急停与限位
-    Sentry_adec_cmd_Send(); // 到 500ms 节点时开放待购买请求
-    PublishCommands(); // 更新 Dyaw 目标并调用板间底盘命令发送
-    ++gimbal_cmd_send.cmd_cnt; // 最终云台命令序号，便于执行模块观察更新
-    armor_hart_handler(); // 清除已经发送满 10 帧的受击标志
+    // ChassisBuff_Handler(); // 将中间速度、偏角和模式转成本工程 CAN 格式
+    // EmergencyHandler(); // 在任何发布之前统一处理急停与限位
+    // // Sentry_adec_cmd_Send(); // 到 500ms 节点时开放待购买请求
+    // PublishCommands(); // 更新 Dyaw 目标并调用板间底盘命令发送
+    // ++gimbal_cmd_send.cmd_cnt; // 最终云台命令序号，便于执行模块观察更新
+    // armor_hart_handler(); // 清除已经发送满 10 帧的受击标志
     Vision_fed_data(); // 最后按各自周期提交上位机反馈
 }
+
+
+
 
 
 /* ---------------------------------------------------------------------------

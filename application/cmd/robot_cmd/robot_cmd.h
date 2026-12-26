@@ -13,9 +13,14 @@
 #ifndef SENTRY_YT2026_ROBOT_CMD_H
 #define SENTRY_YT2026_ROBOT_CMD_H
 
+#include "arm_math.h"
+#include "i6x_control.hpp"
+#include "fold.h"
 #include <cstdint>
 #include "robot_def.h"
 #include "USB_GPS.h"
+#include "boost.h"
+#include "shoot.h"
 // #include "DR16.h" // DR16 暂停使用。
 #include "INS_Task.h"
 #include "Dyaw.h"
@@ -28,6 +33,7 @@
 // extern "C" 不提供互斥；调用时仍须遵守文件开头约定的控制锁。
 extern "C" {
 void RobotCMDInit(void);       ///< 初始化命令层，重复调用不重复初始化
+void RobotNavigationControlStep(void);
 void RobotCMDTask(void);       ///< 1ms 周期；扫描增量按实际周期换算
 void UCS_CmdHandle(void);      ///< 上位机命令 -> 云台/底盘/功能缓冲
 void robot_ctrl(void);         ///< 遥控/上位机切换及测试档位
@@ -106,5 +112,6 @@ extern USB_GPS_Send_60_RealTime_s ucs_season_60_fed;
 extern USB_GPS_Send_61_NonRealTime_s ucs_normal_61_fed;
 extern USB_GPS_Send_62_MatchStatus_s ucs_game_62_fed;
 extern USB_GPS_Send_63_Radar_s ucs_location_63_fed;
+extern USB_GPS_Send_64_Remote_s ucs_remote_64_fed;
 
 #endif // SENTRY_YT2026_ROBOT_CMD_H

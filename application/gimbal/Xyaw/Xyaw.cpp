@@ -78,7 +78,7 @@ void Xyaw::Init()
     xyaw_conf.dm_params = {
         .pos_set = 0.0f,
         .vel_set = 0.0f,
-        .tor_set = 0.0f,
+        .tor_set = 8.0f,
         .kp_set = XYaw_MIT_Kp,
         .kd_set = XYaw_MIT_Kd,
         .mode = Motor::DMControlMode::POSITION_SPEED,
@@ -212,50 +212,43 @@ void Xyaw::XYaw_UpdateMeasure()
 {
     if (!IsOnline())
     {
-        // 离线期间可能发生运动或驱动器重启，
-        // 本参考实现要求恢复后重新确认机械零位。
-        zero_position_valid = false;
+        feedback_valid = false;
         target_valid = false;
         return;
     }
 
-    // 在短临界区中复制一次反馈，避免字段来自不同帧。
     const uint32_t irq_state = __get_PRIMASK();
     __disable_irq();
     const Motor::DM4310Measure measure = motor->GetMeasure();
     __set_PRIMASK(irq_state);
 
-    // 任意字段非法都视为本帧无效，防止 NaN/Inf 污染控制量。
     if (!std::isfinite(measure.position) ||
         !std::isfinite(measure.velocity) ||
         !std::isfinite(measure.mos_temperature) ||
         !std::isfinite(measure.rotor_temperature))
     {
-        zero_position_valid = false;
+        feedback_valid = false;
         target_valid = false;
         return;
     }
 
-    // 单圈位置 + 圈数 × 单圈跨度 = 连续多圈角度。
-    const float motor_total_angle =
-        measure.position +
-        static_cast<float>(measure.total_round) *
-            (XYaw_MIT_Position_Max - XYaw_MIT_Position_Min);
-
+    // 全部位置控制直接使用编码器坐标。
     data.motor_angle = measure.position;
-    xyaw_motor_angle_debug = measure.position;
-    data.real_speed = Xyaw_direction * measure.velocity;
+
+    // 保留原字段名，便于现有接口继续读取。
+    // 此字段现在表示编码器绝对位置，不再表示软件相对角度。
+    data.relative_angle = measure.position;
+
+    // 与编码器位置使用相同的正负方向。
+    data.real_speed = measure.velocity;
+
     data.mos_temperature = measure.mos_temperature;
     data.rotor_temperature = measure.rotor_temperature;
 
-    // 零位未标定时不更新相对角度，保持上层读到的角度为最近一次有效值。
-    if (zero_position_valid)
-    {
-        data.relative_angle =
-            Xyaw_direction *
-            (motor_total_angle - zero_motor_total_angle);
-    }
+    xyaw_motor_angle_debug = measure.position;
     xyaw_relative_angle_debug = data.relative_angle;
+
+    feedback_valid = true;
 }
 
 /**
@@ -315,13 +308,9 @@ void Xyaw::XYawMotionPlan()
 {
     target_angle = LimitTarget(target_angle);
 
-    // 软件相对角度 → 电机原始位置坐标。
-    // 使用同一次反馈更新得到的原始角度、相对角度。
-    const float motor_target =
-        data.motor_angle +
-        Xyaw_direction * (target_angle - data.relative_angle);
+    // target_angle 已经是编码器绝对位置。
+    const float motor_target = target_angle;
 
-    // 超出 MIT 位置协议范围时停止，避免被底层截断。
     if (!std::isfinite(motor_target) ||
         motor_target < XYaw_MIT_Position_Min ||
         motor_target > XYaw_MIT_Position_Max)
@@ -331,11 +320,8 @@ void Xyaw::XYawMotionPlan()
     }
 
     motor->SetMITGains(XYaw_MIT_Kp, XYaw_MIT_Kd);
-
-    // 固定角度测试：目标速度和前馈力矩均为 0。
     motor->SetVelocityLimit(0.0f);
     motor->SetTorqueFeedforward(0.0f);
-
     motor->SetPositionRef(motor_target);
 }
 
@@ -510,46 +496,6 @@ void Xyaw::ResetTargetToCurrent()
 }
 
 /**
- * @brief 将当前机械中心设为软件零位
- * @details 记录当前编码器连续角度为零点，复位相对角度、目标与力矩前馈，
- *          并关闭驱动器使能。之后必须重新 SetEnable(true) 才会输出。
- * @return true 标定成功；false 正在输出、电机离线或反馈无效
- * @note 不向电机发送永久编码器置零命令。
- */
-bool Xyaw::SetCurrentAsZero()
-{
-    // 标定必须在禁止输出、电机在线时进行。
-    if (enable_requested || output_allowed || !IsOnline())
-        return false;
-
-    XYaw_UpdateMeasure();
-
-    const float motor_total_angle = GetMotorTotalAngle();
-    if (!std::isfinite(motor_total_angle))
-        return false;
-
-    zero_motor_total_angle = motor_total_angle;
-    zero_position_valid = true;
-
-    data.relative_angle = 0.0f;
-    target_angle = 0.0f;
-    target_speed = 0.0f;
-    torque_feedforward = 0.0f;
-    target_valid = false;
-    Xyaw_target_speed_feedforward = 0.0f;
-    Xyaw_target_speed_ff_initialized = false;
-
-    motor->SetRef(0.0f);
-    motor->SetTorqueFeedforward(0.0f);
-    motor->SetEnable(false);
-
-    // 零位变化后，限位状态需要按新坐标系重新判断。
-    UpdateLimitState();
-
-    return true;
-}
-
-/**
  * @brief 配置机械角度边界和内侧预留余量
  * @param min_value 机械最小角度，单位 rad
  * @param max_value 机械最大角度，单位 rad
@@ -585,10 +531,6 @@ bool Xyaw::SetAngleLimits(float min_value,
     {
         return false;
     }
-
-    // 本设计将机械中心定义为 0，要求 0 位于有效范围内。
-    if (effective_min > 0.0f || effective_max < 0.0f)
-        return false;
 
     min_angle = min_value;
     max_angle = max_value;
@@ -651,7 +593,7 @@ void Xyaw::UpdateLimitState()
     limit_state = Xyaw_4310::LimitState::NONE;
 
     if (!limits_configured ||
-        !zero_position_valid ||
+        !feedback_valid ||
         !std::isfinite(data.relative_angle))
     {
         return;
@@ -763,7 +705,7 @@ bool Xyaw::IsReady() const
 {
     return initialized &&
            IsOnline() &&
-           zero_position_valid &&
+           feedback_valid &&
            limits_configured &&
            std::isfinite(max_speed) &&
            max_speed > 0.0f &&

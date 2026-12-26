@@ -210,8 +210,8 @@ private:
 
     /** @name 4340 MIT 参数 */
     /** @{ */
-    float DPITCH_MIT_Kp = 10.0f;             ///< MIT 位置增益，范围 [0, 500]0]
-    float DPITCH_MIT_Kd = 0.5f;              ///< MIT 速度增益，范围 [0, 5]
+    float DPITCH_MIT_Kp = 30.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float DPITCH_MIT_Kd = 0.9f;              ///< MIT 速度增益，范围 [0, 5]
     float DPITCH_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
     float DPITCH_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
     float DPITCH_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度

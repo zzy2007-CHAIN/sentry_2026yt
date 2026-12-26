@@ -4,14 +4,17 @@
 #include <string.h>
 
 _Static_assert(sizeof(float) == 4, "Protocol requires float32"); // 编译期检查 Protocol requires float32，防止对齐改变线上布局
-_Static_assert(sizeof(USB_GPS_Recv_10_GimbalCtrl_s) == 17, "0x10 frame size");
+_Static_assert(sizeof(USB_GPS_Recv_10_GimbalCtrl_s) == 16, "0x10 frame size");
 _Static_assert(sizeof(USB_GPS_Recv_11_ChassisCtrl_s) == 16, "0x11 frame size");
 _Static_assert(sizeof(USB_GPS_Recv_12_MatchCtrl_s) == 6, "0x12 frame size");
 _Static_assert(sizeof(USB_GPS_Send_60_RealTime_s) == 39, "0x60 frame size");
 _Static_assert(sizeof(USB_GPS_Send_61_NonRealTime_s) == 9, "0x61 frame size");
 _Static_assert(sizeof(USB_GPS_Send_62_MatchStatus_s) == 8, "0x62 frame size");
 _Static_assert(sizeof(USB_GPS_Send_63_Radar_s) == 9, "0x63 frame size");
-_Static_assert(offsetof(USB_GPS_Recv_10_GimbalCtrl_s, target_Xyaw) == 4, "0x10 float offset");
+_Static_assert(offsetof(USB_GPS_Recv_10_GimbalCtrl_s, target_Xyaw) == 3, "0x10 float offset");
+_Static_assert(offsetof(USB_GPS_Recv_10_GimbalCtrl_s, Xpitch_range) == 7, "0x10 pitch offset");
+_Static_assert(offsetof(USB_GPS_Recv_10_GimbalCtrl_s, Dyaw_speed_angle_w) == 11, "0x10 big yaw offset");
+_Static_assert(offsetof(USB_GPS_Recv_10_GimbalCtrl_s, checksum) == 15, "0x10 checksum offset");
 _Static_assert(offsetof(USB_GPS_Send_60_RealTime_s, speed_x) == 18, "0x60 float offset");
 _Static_assert(offsetof(USB_GPS_Send_61_NonRealTime_s, bullet_speed) == 4, "0x61 float offset");
 _Static_assert(offsetof(USB_GPS_Recv_11_ChassisCtrl_s,  chassis_Dyaw_angle) == 3, "V4 base_angle offset");
@@ -27,6 +30,8 @@ _Static_assert(offsetof(USB_GPS_Send_60_RealTime_s, speed_w) == 26, "V4 speed_w 
 _Static_assert(offsetof(USB_GPS_Send_60_RealTime_s, accel_x) == 30, "V4 accel_x offset");
 _Static_assert(offsetof(USB_GPS_Send_60_RealTime_s, accel_y) == 34, "V4 accel_y offset");
 _Static_assert(offsetof(USB_GPS_Send_60_RealTime_s, checksum) == 38, "V4 checksum offset");
+_Static_assert(sizeof(USB_GPS_Send_64_Remote_s) == 4,"0x64 frame size");
+_Static_assert(offsetof(USB_GPS_Send_64_Remote_s, checksum) == 3,"0x64 checksum offset");
 
 extern USBD_HandleTypeDef hUsbDeviceHS; //创建USB HS设备句柄
 
@@ -35,7 +40,7 @@ static uint8_t rx_buffer[USB_GPS_RX_BUFFER_SIZE]; // 环形缓存隔离 USB 中�
 static volatile uint16_t rx_head; // 下一字节写入位置，USB 接收路径更新
 static volatile uint16_t rx_tail; // 下一字节读取位置，协议任务更新
 static volatile uint8_t rx_discontinuity; // 标记溢出造成的字节流断点，通知任务清理残帧
-static uint8_t frame_buffer[USB_GPS_MAX_RECV_SIZE]; // 拼接一帧待校验的数据，最大 17 字节
+static uint8_t frame_buffer[USB_GPS_MAX_RECV_SIZE]; // 拼接一帧待校验的数据，容量 17 字节
 static uint16_t frame_length; // 待解析帧缓存中已有的有效字节数
 /* CDC 异步发送期间不可改变；不能使用函数栈上的临时数组。 */
 static uint8_t tx_buffer[USB_GPS_MAX_SEND_SIZE]; // 持久发送缓存，在 CDC 传输完成前保持不变
@@ -43,7 +48,7 @@ static USB_GPS_Ctrl_s ctrl_data; // 保存最新解包命令及各类命令更�
 static USB_GPS_Statistics_s statistics; // 保存接收校验、重新同步和溢出统计
 
 
-// 计算 V4.0.0 的逐字节累加校验和
+// 计算 V4.1.0 的逐字节累加校验和
 uint8_t USB_GPS_CalculateChecksum(const uint8_t *data, uint16_t length)
 {
     uint8_t sum = 0; // 从零开始累加，uint8_t 转换保留最低 8 位
@@ -105,7 +110,7 @@ void USB_GPS_Init(void)
 static uint16_t GetReceiveFrameLength(uint8_t type)
 {
     switch (type) { // 按协议中的接收帧类型分支
-    case USB_GPS_CMD_GIMBAL_CTRL:  return sizeof(USB_GPS_Recv_10_GimbalCtrl_s); // 0x10：帧头 2 字节、数据 14 字节、校验 1 字节
+    case USB_GPS_CMD_GIMBAL_CTRL:  return sizeof(USB_GPS_Recv_10_GimbalCtrl_s); // 0x10：帧头 2 字节、数据 13 字节、校验 1 字节
     case USB_GPS_CMD_CHASSIS_CTRL: return sizeof(USB_GPS_Recv_11_ChassisCtrl_s); // 0x11：帧头 2 字节、数据 13 字节、校验 1 字节
     case USB_GPS_CMD_MATCH_CTRL:   return sizeof(USB_GPS_Recv_12_MatchCtrl_s); // 0x12：帧头 2 字节、数据 3 字节、校验 1 字节
     default: return 0; // 未知类型返回零，不沿用上一帧长度
@@ -122,22 +127,17 @@ static void ProcessControlFrame(const uint8_t *frame)
         memcpy(&command, frame, sizeof(command)); // 复制完整协议帧，避免直接将缓存强转为结构指针
         ctrl_data.gimbal_cmd.shoot_mode = command.shoot_mode; // 保存开火使能标志
         ctrl_data.gimbal_cmd.bull_freq = command.shoot_freq; // 保存连发弹频原始值，业务层负责约束执行范围
-        ctrl_data.gimbal_cmd.gimbal_mode = command.gimbal_mode; // 保存自瞄或扫描工作模式
-        ctrl_data.gimbal_cmd.big_yaw_mode = command.Dyaw_mode; // 保存大 yaw 的速度或角度控制模式
-        if (command.gimbal_mode == USB_GPS_GIMBAL_AIM) { // 自瞄模式下按目标 yaw 和 pitch 解释浮点字段
-            ctrl_data.gimbal_cmd.gimbal_aim.small_yaw = command.target_Xyaw; // 更新小 yaw 自瞄目标角度
-            ctrl_data.gimbal_cmd.gimbal_aim.pitch = command.Xpitch_range; // 更新 pitch 自瞄目标角度
-            ctrl_data.gimbal_id = 1; // 标记有新的自瞄命令，沿用参考工程的标志语义
-        } else {
-            ctrl_data.gimbal_cmd.gimbal_scan.small_yaw = command.target_Xyaw; // 更新小 yaw 扫描中心角度
-            ctrl_data.gimbal_cmd.gimbal_scan.small_yaw_range = command.Xpitch_range; // 更新小 yaw 扫描角度范围
-            ctrl_data.gimbal_cmd.gimbal_scan.pitch_ward = command.Xpitch_range; // 更新 pitch 扫描高度，协议为低或高两挡
-            ctrl_data.gimbal_id = 2; // 标记有新的扫描命令
-        }
+        /* V4.1.0 的 0x10 只携带 AimYaw/AimPitch，不再携带 gimbal_mode；
+         * 该帧按目标角控制数据解释。 */
+        ctrl_data.gimbal_cmd.gimbal_mode = USB_GPS_GIMBAL_AIM;
+        ctrl_data.gimbal_cmd.Dyaw_mode = command.Dyaw_mode; // 保存大 yaw 的速度或角度控制模式
+        ctrl_data.gimbal_cmd.gimbal_aim.Xyaw_aim = command.target_Xyaw; // 更新小 yaw 目标角度
+        ctrl_data.gimbal_cmd.gimbal_aim.Xpitch_aim = command.Xpitch_range; // 更新 pitch 目标角度
+        ctrl_data.gimbal_id = 1; // 标记有新的云台目标命令
         if (command.Dyaw_mode == USB_GPS_BIG_YAW_SPEED) // 大 yaw 为速控时使用角速度解释共用字段
-            ctrl_data.gimbal_cmd.big_yaw.yaw_wz = command.Dyaw_speed_angle_w; // 保存大 yaw 目标角速度，rad/s
+            ctrl_data.gimbal_cmd.Dyaw.Dyaw_wz = command.Dyaw_speed_angle_w; // 保存大 yaw 目标角速度，rad/s
         else // 大 yaw 为位控时切换为世界坐标系角度解释
-            ctrl_data.gimbal_cmd.big_yaw.yaw_angle = command.Dyaw_speed_angle_w; // 保存大 yaw 目标角度，rad
+            ctrl_data.gimbal_cmd.Dyaw.Dyaw_angle = command.Dyaw_speed_angle_w; // 保存大 yaw 目标角度，rad
         ctrl_data.last_gimbal_rx_ms = now; // 只在收到有效云台帧时更新云台超时计时基准
         break; // 结束当前分支或循环，不继续落入后续路径
     }
@@ -249,6 +249,15 @@ void USB_GPS_GetStatistics(USB_GPS_Statistics_s *data)
     __set_PRIMASK(primask); // 恢复调用前中断状态，不误开启原本已屏蔽的中断
 }
 
+// 按发送协议反转一个字节内的位顺序：bit0<->bit7、bit1<->bit6 等。
+static uint8_t ReverseBits8(uint8_t value)
+{
+    value = (uint8_t)(((value & 0xF0U) >> 4) | ((value & 0x0FU) << 4));
+    value = (uint8_t)(((value & 0xCCU) >> 2) | ((value & 0x33U) << 2));
+    value = (uint8_t)(((value & 0xAAU) >> 1) | ((value & 0x55U) << 1));
+    return value;
+}
+
 // 为三类反馈统一完成持久缓存拷贝、封包和异步发送
 static uint8_t SendFeedbackFrame(const void *data, uint16_t length, uint8_t type)
 { // 开始当前函数或语句块
@@ -268,6 +277,7 @@ static uint8_t SendFeedbackFrame(const void *data, uint16_t length, uint8_t type
     tx_buffer[0] = USB_GPS_PACKET_HEAD; // 自动设置固定帧头 0x55，不依赖调用方填写
     tx_buffer[1] = type; // 自动设置本发送接口对应的反馈类型
     if (type == USB_GPS_DATA_NON_REAL) tx_buffer[2] &= 0xFCu; // 0x61 保留位为 bit0~1，发送前清零
+    if (type == USB_GPS_DATA_REMOTE) tx_buffer[2] = ReverseBits8(tx_buffer[2]); // 0x64：只反转 data0 位序
     tx_buffer[length - 1u] = USB_GPS_CalculateChecksum(tx_buffer, length - 1u); // 计算并写入覆盖帧头、类型和全部数据的 SUMCRC
     uint8_t result = CDC_Transmit_HS(tx_buffer, length); // 向 USB 底层提交持久缓存，实际发送在函数返回后继续
     __set_PRIMASK(primask); // 恢复调用前中断状态，不误开启原本已屏蔽的中断
@@ -294,4 +304,9 @@ uint8_t USB_GPS_SendMatchStatus(const USB_GPS_Send_62_MatchStatus_s *data) // �
 uint8_t USB_GPS_SendRadar(const USB_GPS_Send_63_Radar_s *data)
 {
     return SendFeedbackFrame(data, sizeof(*data), USB_GPS_DATA_RADAR);
+}
+
+uint8_t USB_GPS_SendRemote(const USB_GPS_Send_64_Remote_s *data)
+{
+    return SendFeedbackFrame(data, sizeof(*data), USB_GPS_DATA_REMOTE);
 }

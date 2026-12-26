@@ -63,7 +63,6 @@ add_executable(${CMAKE_PROJECT_NAME}
         modules/USB_TX/USB_GPS.c
         application/cmd/robot_def.h
         application/gimbal/Dyaw/Dyaw.cpp
-        application/chassis/chassis.cpp
         application/cmd/comm/robot_angle_protocol.h
         application/cmd/comm/robot_comm.cpp
         modules/message_center/message_center.cpp
@@ -87,11 +86,14 @@ add_executable(${CMAKE_PROJECT_NAME}
         modules/i6x/i6x.hpp
         modules/i6x/i6xconfig.hpp
         application/i6x_control/i6x_control.hpp
+        modules/homemade_imu/HOMEMADE_IMU.cpp
+        modules/homemade_imu/HOMEMADE_IMU.hpp
+        modules/homemade_imu/imu_task.cpp
+        modules/homemade_imu/imu_task.h
 )
 # Project files omitted from the original source list.
 target_compile_features(${CMAKE_PROJECT_NAME} PRIVATE cxx_std_17)
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    "application/chassis/chassis.h"
     "application/cmd/comm/robot_comm.h"
     "application/cmd/robot_cmd/robot_cmd.cpp"
     "application/cmd/robot_cmd/robot_cmd.h"
@@ -193,7 +195,6 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/task
         ${CMAKE_CURRENT_SOURCE_DIR}/application/fold
         ${CMAKE_CURRENT_SOURCE_DIR}/application/boost
-        ${CMAKE_CURRENT_SOURCE_DIR}/application/chassis
         ${CMAKE_CURRENT_SOURCE_DIR}/application/shoot
         ${CMAKE_CURRENT_SOURCE_DIR}/application/i6x_control
         ${CMAKE_CURRENT_SOURCE_DIR}/application/cmd/robot_cmd
@@ -231,6 +232,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/USB_TX
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/message_center
         ${CMAKE_CURRENT_SOURCE_DIR}/modules/i6x
+        ${CMAKE_CURRENT_SOURCE_DIR}/modules/homemade_imu
 
 
 

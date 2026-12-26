@@ -10,21 +10,6 @@ extern modules::InertialSystem::Attitude attitude;
 extern "C" {
     extern volatile uint32_t robot_debug_flags;
 }
-// // 调试器 Live Watch：观察组装好的底盘命令；send_calls 不代表 CAN 入队成功。
-// struct GimbalChassisDebug
-// {
-//     uint32_t send_calls;
-//     int16_t vx;
-//     int16_t vy;
-//     int16_t wz;
-//     int16_t offset_angle;
-//     uint8_t mode;
-//     uint8_t yaw_enabled;
-//     uint8_t yaw_ready;
-// };
-// extern "C" {
-// volatile GimbalChassisDebug gimbal_chassis_debug{};
-// }
 
 #include "fdcan.h"
 #include <cmath>
@@ -32,33 +17,6 @@ extern "C" {
 namespace
 {
 constexpr float RadToDeg = 57.2957795f;
-// constexpr float MaxChassisSpeed = 1500.0f; // mm/s
-// constexpr float MaxChassisOmega = 4.0f;    // rad/s
-
-//     float NormalizeChannel(uint16_t raw)
-//     {
-//         const int32_t value =
-//             static_cast<int32_t>(raw) - RC_CH_VALUE_OFFSET;
-
-//         if (value >= -15 && value <= 15)
-//             return 0.0f;
-
-//         return std::clamp(value / 660.0f, -1.0f, 1.0f);
-//     }
-
-//     bool ValidSwitch(uint8_t value)
-//     {
-//         return value == RC_SW_UP ||
-//                value == RC_SW_MID ||
-//                value == RC_SW_DOWN;
-//     }
-
-//     bool SeparatedMode(const RC_Ctl_t& remote)
-//     {
-//         return remote.rc.s1 == RC_SW_UP &&
-//                remote.rc.s2 == RC_SW_UP;
-//     }
-
 }
 
 
@@ -76,7 +34,7 @@ robot_angle_comm::robot_angle_comm()
 {
 }
 
-void robot_angle_comm::SendChassisCommand(const Chassis_Ctrl_Cmd_s& cmd)
+void robot_angle_comm:: SendChassisCommand(const Chassis_Ctrl_Cmd_s& cmd)
 {
     // 控制任务每轮调用，实际命令发送间隔至少 5ms，避免占满总线。
     const uint32_t now = HAL_GetTick();
@@ -265,46 +223,109 @@ void robot_comm::Send()
 
 void ChassisI6xRemoteTaskStep()
 {
+    using namespace FSi6XConfig;
+
     const auto& state = I6xControl::GetState();
+    const auto& sw = state.rc.switch_position;
     auto& yaw = Dyaw::Instance();
     auto& chassis = robot_angle_comm::Instance();
-    const auto& sw = state.rc.switch_position;
 
     Chassis_Ctrl_Cmd_s cmd{};
     cmd.loader_mode = LOAD_STOP;
     cmd.chassis_mode = CHASSIS_ZERO_FORCE;
     cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
 
-    if (state.run)
+    const bool follow = sw[SWD] == SWITCH_HIGH;
+
+    // 已由 Dyaw 归一化到 [-π, π)，单位 rad。
+    const float relative_yaw = yaw.GetRelativeAngle();
+    const bool angle_valid =
+        yaw.IsOnline() && std::isfinite(relative_yaw);
+
+    // 跟随时等待有效编码器差角。急停和遥控失联优先。
+    if (state.run && (!follow || angle_valid))
     {
-        cmd.chassis_mode = CHASSIS_NO_FOLLOW;
+        cmd.chassis_mode =
+            follow ? CHASSIS_FOLLOW_GIMBAL_YAW : CHASSIS_NO_FOLLOW;
         cmd.gimbal_mode =
             yaw.IsReady() ? GIMBAL_GYRO_MODE : GIMBAL_ZERO_FORCE;
 
-        // 左摇杆始终控制底盘平移。
         cmd.vx = static_cast<int16_t>(
             I6xControl::kForwardSign *
-            I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_Y]) *
+            I6xControl::Axis(state.rc.channel[LEFT_Y]) *
             I6xControl::kMoveSpeed);
 
         cmd.vy = static_cast<int16_t>(
             I6xControl::kLeftSign *
-            I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_X]) *
+            I6xControl::Axis(state.rc.channel[LEFT_X]) *
             I6xControl::kMoveSpeed);
 
-        // A 下拨时，在平移指令上叠加旋转速度。
-        cmd.wz =
-            sw[FSi6XConfig::SWA] == I6xControl::kDown
-                ? static_cast<int16_t>(I6xControl::kSpinSpeed * 100.0f)
-                : 0;
+        if (std::isfinite(relative_yaw))
+        {
+            // 按板间协议打包为 0.01°。
+            const long angle_cdeg =
+                std::lround(relative_yaw * 18000.0f / PI);
 
-        cmd.offset_angle = static_cast<int16_t>(
-            yaw.GetRelativeAngle() * 18000.0f / PI);
+            // 四舍五入可能得到 +18000，统一表示为 -18000。
+            cmd.offset_angle = static_cast<int16_t>(
+                angle_cdeg == 18000L ? -18000L : angle_cdeg);
+        }
+
+        // 跟随角速度由底盘板计算。独立模式下 A 控制小陀螺。
+        if (!follow && sw[SWA] == SWITCH_HIGH)
+        {
+            cmd.wz =
+                static_cast<int16_t>(I6xControl::kSpinSpeed * 100.0f);
+        }
     }
 
     chassis.Update(state.imu);
     chassis.SendChassisCommand(cmd);
 }
+
+/*分离模式*/
+// void ChassisI6xRemoteTaskStep()
+// {
+//     const auto& state = I6xControl::GetState();
+//     auto& yaw = Dyaw::Instance();
+//     auto& chassis = robot_angle_comm::Instance();
+//     const auto& sw = state.rc.switch_position;
+//
+//     Chassis_Ctrl_Cmd_s cmd{};
+//     cmd.loader_mode = LOAD_STOP;
+//     cmd.chassis_mode = CHASSIS_ZERO_FORCE;
+//     cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
+//
+//     if (state.run)
+//     {
+//         cmd.chassis_mode = CHASSIS_NO_FOLLOW;
+//         cmd.gimbal_mode =
+//             yaw.IsReady() ? GIMBAL_GYRO_MODE : GIMBAL_ZERO_FORCE;
+//
+//         // 左摇杆始终控制底盘平移。
+//         cmd.vx = static_cast<int16_t>(
+//             I6xControl::kForwardSign *
+//             I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_Y]) *
+//             I6xControl::kMoveSpeed);
+//
+//         cmd.vy = static_cast<int16_t>(
+//             I6xControl::kLeftSign *
+//             I6xControl::Axis(state.rc.channel[FSi6XConfig::LEFT_X]) *
+//             I6xControl::kMoveSpeed);
+//
+//         // A 下拨时，在平移指令上叠加旋转速度。
+//         cmd.wz =
+//             sw[FSi6XConfig::SWA] == I6xControl::kDown
+//                 ? static_cast<int16_t>(I6xControl::kSpinSpeed * 100.0f)
+//                 : 0;
+//
+//         cmd.offset_angle = static_cast<int16_t>(
+//             yaw.GetRelativeAngle() * 18000.0f / PI);
+//     }
+//
+//     chassis.Update(state.imu);
+//     chassis.SendChassisCommand(cmd);
+// }
 
 
 

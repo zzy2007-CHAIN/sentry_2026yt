@@ -132,8 +132,8 @@ private:
 
     /** @name DM4310 MIT 参数 */
     /** @{ */
-    float XPITCH_MIT_Kp = 6.0f;             ///< MIT 位置增益，范围 [0, 500]0]
-    float XPITCH_MIT_Kd = 0.5f;              ///< MIT 速度增益，范围 [0, 5]
+    float XPITCH_MIT_Kp = 20.0f;             ///< MIT 位置增益，范围 [0, 500]0]
+    float XPITCH_MIT_Kd = 0.7f;              ///< MIT 速度增益，范围 [0, 5]
     float XPITCH_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
     float XPITCH_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
     float XPITCH_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度

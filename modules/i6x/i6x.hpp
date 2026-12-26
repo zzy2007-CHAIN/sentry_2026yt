@@ -277,7 +277,11 @@ public:
 		__disable_irq();
 
 		const auto &dependency	 = _instance.dependency;
-		const bool online_status = dependency.fsi6x_daemon.IsOnline();
+		const bool online_status =
+		dependency.frame_valid &&
+		dependency.fsi6x_daemon.IsOnline() &&
+		(HAL_GetTick() - dependency.last_valid_tick
+			<= FSi6XConfig::FSI6X_RECEIVE_TIMEOUT_MS);
 
 		__set_PRIMASK(primask);
 

@@ -213,7 +213,8 @@ bool fold::CalibrateZero()
     xpitch.SetEnable(false);
 
     // 分别调用，避免短路运算跳过后面的标零。
-    const bool yaw_ok = yaw.SetCurrentAsZero();
+    yaw.Update();
+    const bool yaw_ok = yaw.IsReady();
     const bool dpitch_ok = dpitch.SetCurrentAsZero();
     const bool xpitch_ok = xpitch.SetCurrentAsZero();
 
@@ -530,50 +531,34 @@ void fold::UpdateI6xRemote(
     RunControl(run, I6xControl::GetState().imu);
 }
 
-// void FoldI6xRemoteTaskStep()
-// {
-//     auto& state = I6xControl::GetState();
-//
-//     const float vrb =
-//         2.0f * I6xControl::Knob(
-//             state.rc.channel[FSi6XConfig::VRB]) - 1.0f;
-//     const float xyaw_step =
-//         Xyaw::Instance().UpdateI6xRemote(vrb, state.run, state.dt);
-//
-//     fold::Instance().UpdateI6xRemote(
-//         state.rc, state.run, state.dt, xyaw_step);
-// }
-
-void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
-                         bool fold_requested, float pitch_step_rad, float yaw_step_rad)
+void FoldCommandTaskStep(
+    const FSi6XConfig::Output& rc,
+    bool run,
+    bool fold_requested,
+    float pitch_step_rad,
+    float yaw_step_rad,
+    bool paused)
 {
-    const struct { const FSi6XConfig::Output& rc; bool run; } input{rc, run};
     auto& dpitch = Dpicth::Instance();
     auto& xpitch = Xpicth::Instance();
-    auto& xyaw   = Xyaw::Instance();
+    auto& xyaw = Xyaw::Instance();
 
     constexpr float DEG = PI / 180.0f;
-
-    // 逆时针为正，顺时针为负。
     constexpr float PITCH_TARGET = -90.0f * DEG;
-    constexpr float YAW_TARGET   = -100.0f * DEG;
+    constexpr float XPITCH_LOW_TARGET = -20.0f * DEG;  // B LOW 的 Xpicth 目标
 
-    // 到位角度容差：±3°。
+    constexpr float YAW_HOME = Xyaw::XYAW_HOME_ENCODER_RAD;
+    constexpr float YAW_FOLD = Xyaw::XYAW_FOLD_ENCODER_RAD;
+
     constexpr float ARRIVE_ERROR = 5.0f * DEG;
-
-    // 标零及 Xyaw 回零完成时的速度判断，单位 rad/s。
     constexpr float ZERO_SPEED_LIMIT = 0.20f;
 
-    static bool calibrated = false;
+    static bool pitch_calibrated = false;
+    static bool startup_home_done = false;
     static bool waiting_for_b_up = true;
-    static bool fault = false;
-    static bool b_action_started = false;
 
-    // 下拨流程：两轴 pitch 到位后，启动 Xyaw。
     static bool yaw_fold_started = false;
     static bool manual_ready = false;
-
-    // 拨回流程：先等待 Xyaw 回零，再让两轴 pitch 回零。
     static bool returning = false;
     static bool yaw_home_done = false;
 
@@ -584,7 +569,7 @@ void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
     xpitch.InitRobotControl();
     xyaw.Init();
 
-    const auto stop_all = [&]()
+    const auto disable_outputs = [&]()
     {
         dpitch.SetEnable(false);
         xpitch.SetEnable(false);
@@ -593,12 +578,22 @@ void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
         dpitch.RunControl();
         xpitch.RunControl();
         xyaw.RunControl();
+    };
 
+    const auto reset_motion_state = [&]()
+    {
         yaw_fold_started = false;
+        manual_ready = false;
         returning = false;
         yaw_home_done = false;
-        b_action_started = false;
-        manual_ready = false;
+    };
+
+    const auto stop_all = [&]()
+    {
+        disable_outputs();
+        startup_home_done = false;
+        waiting_for_b_up = true;
+        reset_motion_state();
     };
 
     if (!dpitch.IsRobotControlInitialized() ||
@@ -609,162 +604,175 @@ void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
         return;
     }
 
+    if (!rc.is_online || !run)
+    {
+        stop_all();
+        return;
+    }
+
+    if (paused)
+    {
+        disable_outputs();
+        reset_motion_state();
+        return;
+    }
+
+    // 刷新反馈，再判断目标和就绪状态。
+    dpitch.Update();
+    xpitch.Update();
+    xyaw.Update();
+
+    if (!xyaw.IsReady() ||
+        xyaw.GetMotorState() >= 0x08U)
+    {
+        stop_all();
+        return;
+    }
+
+    // Pitch 反馈失效后重新走原来的标零流程。
+    if (pitch_calibrated &&
+        (!dpitch.IsReady() || !xpitch.IsReady()))
+    {
+        pitch_calibrated = false;
+    }
+
     const uint8_t b =
-        input.rc.switch_position[FSi6XConfig::SWB];
+        rc.switch_position[FSi6XConfig::SWB];
 
-    const bool b_up   = b == I6xControl::kUp;
-    const bool b_down = fold_requested && b == I6xControl::kDown;
+    const bool b_up = b == I6xControl::kUp;
+    const bool b_down =
+        fold_requested && b == I6xControl::kDown;
 
-    // 遥控失联、急停或 B 档位无效：停止三轴。
-    if (!input.rc.is_online ||
-        !input.run ||
-        (!b_up && !b_down))
+    // 启动或重新连接后，Xyaw 先回固定编码器位置。
+    // 等待 pitch 标零或等待 B 上位期间，也持续保持 HOME。
+    if (!startup_home_done ||
+        !pitch_calibrated ||
+        waiting_for_b_up)
     {
-        waiting_for_b_up = true;
-        stop_all();
-        return;
-    }
-
-    // 初次标零：机构应先放在定义的展开零位。
-    // B 上位、三轴在线无故障且静止后，记录软件零位。
-    if (!calibrated)
-    {
-        stop_all();
-
-        const bool can_zero =
-            b_up &&
-            dpitch.IsOnline() &&
-            xpitch.IsOnline() &&
-            xyaw.IsOnline() &&
-            dpitch.GetMotorState() == 0U &&
-            xpitch.GetMotorState() < 0x08U &&
-            xyaw.GetMotorState() < 0x08U &&
-            std::isfinite(dpitch.GetRealSpeed()) &&
-            std::isfinite(xpitch.GetRealSpeed()) &&
-            std::isfinite(xyaw.GetRealSpeed()) &&
-            std::fabs(dpitch.GetRealSpeed()) < ZERO_SPEED_LIMIT &&
-            std::fabs(xpitch.GetRealSpeed()) < ZERO_SPEED_LIMIT &&
-            std::fabs(xyaw.GetRealSpeed()) < ZERO_SPEED_LIMIT;
-
-        if (!can_zero)
-            return;
-
-        // 必须按实际机械允许范围配置。
-        // 带 1° 内侧余量后，有效范围为 -104°～+4°。
-        if (!xyaw.SetAngleLimits(
-                -105.0f * DEG,
-                   105.0f * DEG,
-                   1.0f * DEG))
-        {
-            return;
-        }
-
-        // 分别调用，确保三轴都会尝试标零。
-        const bool dpitch_zero_ok = dpitch.SetCurrentAsZero();
-        const bool xpitch_zero_ok = xpitch.SetCurrentAsZero();
-        const bool xyaw_zero_ok   = xyaw.SetCurrentAsZero();
-
-        calibrated =
-            dpitch_zero_ok &&
-            xpitch_zero_ok &&
-            xyaw_zero_ok &&
-            dpitch.IsReady() &&
-            xpitch.IsReady() &&
-            xyaw.IsReady();
-
-        fault = !calibrated;
-
-        // 标零完成后，下一周期再使能。
-        return;
-    }
-
-    // 检查三轴反馈及驱动器状态。
-    fault =
-        !dpitch.IsReady() ||
-        !xpitch.IsReady() ||
-        !xyaw.IsReady() ||
-        dpitch.GetMotorState() != 0U ||
-        xpitch.GetMotorState() >= 0x08U ||
-        xyaw.GetMotorState() >= 0x08U;
-
-    if (fault)
-    {
-        calibrated = false;
-        waiting_for_b_up = true;
-        stop_all();
-        return;
-    }
-
-    // 遥控或急停恢复后，先要求 B 回上位。
-    if (waiting_for_b_up)
-    {
-        stop_all();
-
-        if (!b_up)
-            return;
-
-        waiting_for_b_up = false;
-    }
-
-    // 首次下拨 B，才启动动作流程。
-    if (b_down)
-    {
-        b_action_started = true;
-    }
-
-    // 首次下拨前，三轴持续保持软件零位。
-    if (!b_action_started)
-    {
-        dpitch.SetEnable(true);
-        xpitch.SetEnable(true);
-        xyaw.SetEnable(true);
-
-        dpitch.SetTargetAngle(0.0f);
-        xpitch.SetTargetAngle(0.0f);
-        xyaw.SetTargetAngle(0.0f);
+        dpitch.SetEnable(false);
+        xpitch.SetEnable(false);
 
         dpitch.RunControl();
         xpitch.RunControl();
+
+        xyaw.SetTargetAngle(YAW_HOME);
+        xyaw.SetEnable(true);
         xyaw.RunControl();
 
-        fault =
-            !dpitch.IsEnabled() ||
-            !xpitch.IsEnabled() ||
-            !xyaw.IsEnabled();
+        startup_home_done =
+            xyaw.IsEnabled() &&
+            std::fabs(xyaw.GetRelativeAngle() - YAW_HOME)
+                <= ARRIVE_ERROR &&
+            std::fabs(xyaw.GetRealSpeed())
+                < ZERO_SPEED_LIMIT;
 
-        if (fault)
+        if (!startup_home_done)
+            return;
+
+        // 延续原逻辑：折叠动作开始前，B 必须先回上位。
+        if (!b_up)
+            return;
+
+        if (!pitch_calibrated)
         {
-            waiting_for_b_up = true;
-            stop_all();
+            const bool can_zero =
+                dpitch.IsOnline() &&
+                xpitch.IsOnline() &&
+                dpitch.GetMotorState() == 0U &&
+                xpitch.GetMotorState() < 0x08U &&
+                std::isfinite(dpitch.GetRealSpeed()) &&
+                std::isfinite(xpitch.GetRealSpeed()) &&
+                std::fabs(dpitch.GetRealSpeed())
+                    < ZERO_SPEED_LIMIT &&
+                std::fabs(xpitch.GetRealSpeed())
+                    < ZERO_SPEED_LIMIT;
+
+            if (!can_zero)
+                return;
+
+            const bool dpitch_zero_ok =
+                dpitch.SetCurrentAsZero();
+
+            const bool xpitch_zero_ok =
+                xpitch.SetCurrentAsZero();
+
+            pitch_calibrated =
+                dpitch_zero_ok &&
+                xpitch_zero_ok &&
+                dpitch.IsReady() &&
+                xpitch.IsReady();
+
+            if (!pitch_calibrated)
+                return;
         }
 
+        waiting_for_b_up = false;
         return;
     }
-    // 到位前不采用命令层的手动增量。
-    const bool manual_allowed = b_down && manual_ready;
-    const bool manual_xyaw = manual_allowed && std::isfinite(yaw_step_rad);
-    const bool manual_xpitch = manual_allowed && std::isfinite(pitch_step_rad);
 
-    float dpitch_target;
-    float xpitch_target;
+    if ((!b_up && !b_down) ||
+        !dpitch.IsReady() ||
+        !xpitch.IsReady() ||
+        dpitch.GetMotorState() != 0U ||
+        xpitch.GetMotorState() >= 0x08U)
+    {
+        stop_all();
+        return;
+    }
+
+    float dpitch_target = 0.0f;
+    float xpitch_target = 0.0f;
+    float xyaw_target = YAW_HOME;
 
     if (b_down)
     {
-        // 下拨：两轴 pitch 先转到 -90°。
         returning = false;
         yaw_home_done = false;
 
         dpitch_target = PITCH_TARGET;
-        xpitch_target = manual_ready? xpitch.GetTargetAngle(): PITCH_TARGET;
-        if (manual_xpitch)
+        xpitch_target = PITCH_TARGET;
+
+        // 折叠完成后，保留原来的手动调节入口。
+        if (manual_ready)
         {
-            xpitch_target += pitch_step_rad;
+            xpitch_target = xpitch.GetTargetAngle();
+
+            if (std::isfinite(pitch_step_rad))
+                xpitch_target += pitch_step_rad;
+        }
+
+        if (!yaw_fold_started)
+        {
+            const bool dpitch_arrived =
+                std::fabs(
+                    dpitch.GetRelativeAngle() - dpitch_target)
+                <= ARRIVE_ERROR;
+
+            const bool xpitch_arrived =
+                std::fabs(
+                    xpitch.GetRelativeAngle() - xpitch_target)
+                <= ARRIVE_ERROR;
+
+            if (dpitch_arrived && xpitch_arrived)
+                yaw_fold_started = true;
+        }
+
+        // Pitch 到位后，Xyaw 才去折叠位置。
+        xyaw_target =
+            yaw_fold_started ? YAW_FOLD : YAW_HOME;
+
+        if (manual_ready)
+        {
+            xyaw_target = xyaw.GetTargetAngle();
+
+            if (std::isfinite(yaw_step_rad))
+                xyaw_target += yaw_step_rad;
         }
     }
     else
     {
         manual_ready = false;
-        // 刚拨回上位，记录两轴当前位置用于保持。
+
         if (!returning)
         {
             returning = true;
@@ -775,359 +783,81 @@ void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
             xpitch_hold = xpitch.GetRelativeAngle();
         }
 
-        // 拨回：Xyaw 先回到软件零位。
-        xyaw.SetEnable(true);
-        xyaw.SetTargetAngle(0.0f);
-        xyaw.RunControl();
+        xyaw_target = YAW_HOME;
 
-        // Xyaw 接近零位且基本停止，才释放 pitch 回零。
         if (!yaw_home_done &&
             xyaw.IsEnabled() &&
-            std::fabs(xyaw.GetRelativeAngle()) <= ARRIVE_ERROR &&
+            std::fabs(xyaw.GetRelativeAngle() - YAW_HOME) <= ARRIVE_ERROR &&
             std::fabs(xyaw.GetRealSpeed()) < ZERO_SPEED_LIMIT)
         {
             yaw_home_done = true;
         }
 
+        // Xyaw 回位期间，两轴保持各自进入 LOW 时的位置。
         dpitch_target = yaw_home_done ? 0.0f : dpitch_hold;
-        xpitch_target = yaw_home_done ? 0.0f : xpitch_hold;
+        xpitch_target = yaw_home_done ? XPITCH_LOW_TARGET : xpitch_hold;
     }
 
-    // 两轴 pitch 持续使用 MIT 位置控制。
+    // 先请求使能，再写入本周期目标。
     dpitch.SetEnable(true);
     xpitch.SetEnable(true);
+    xyaw.SetEnable(true);
 
     dpitch.SetTargetAngle(dpitch_target);
     xpitch.SetTargetAngle(xpitch_target);
+    xyaw.SetTargetAngle(xyaw_target);
 
     dpitch.RunControl();
     xpitch.RunControl();
+    xyaw.RunControl();
 
-    if (b_down)
-    {
-        // 两轴 pitch 都接近 -90° 后，锁定启动 Xyaw。
-        if (!yaw_fold_started)
-        {
-            const bool dpitch_arrived =
-                std::fabs(dpitch.GetRelativeAngle() -
-                          dpitch_target) <= ARRIVE_ERROR;
-
-            const bool xpitch_arrived =
-                std::fabs(xpitch.GetRelativeAngle() -
-                          xpitch_target) <= ARRIVE_ERROR;
-
-            if (dpitch.IsEnabled() &&
-                xpitch.IsEnabled() &&
-                dpitch_arrived &&
-                xpitch_arrived)
-            {
-                yaw_fold_started = true;
-            }
-        }
-
-        // Pitch 未到位时保持 Xyaw 零位；
-        // 到位后转到 -100° 并保持。
-        float xyaw_target = yaw_fold_started ? YAW_TARGET : 0.0f;
-
-if (manual_ready)
-{
-    xyaw_target = xyaw.GetTargetAngle();
-
-    if (manual_xyaw)
-    {
-        xyaw_target += yaw_step_rad;
-    }
-}
-
-xyaw.SetEnable(true);
-xyaw.SetTargetAngle(xyaw_target);
-xyaw.RunControl();
-
-// 三轴到达折叠位置后，下一周期开始接受手动输入。
-if (!manual_ready && yaw_fold_started &&
-    dpitch.IsEnabled() && xpitch.IsEnabled() && xyaw.IsEnabled() &&
-    std::fabs(dpitch.GetRelativeAngle() - PITCH_TARGET) <= ARRIVE_ERROR &&
-    std::fabs(xpitch.GetRelativeAngle() - PITCH_TARGET) <= ARRIVE_ERROR &&
-    std::fabs(xyaw.GetRelativeAngle() - YAW_TARGET) <= ARRIVE_ERROR &&
-    std::fabs(xyaw.GetRealSpeed()) < ZERO_SPEED_LIMIT)
-{
-    manual_ready = true;
-}
-    }
-
-    // 任意一轴未通过输出保护，则停止三轴。
-    fault =
-        !dpitch.IsEnabled() ||
+    if (!dpitch.IsEnabled() ||
         !xpitch.IsEnabled() ||
-        !xyaw.IsEnabled();
-
-    if (fault)
+        !xyaw.IsEnabled())
     {
-        waiting_for_b_up = true;
         stop_all();
+        return;
+    }
+
+    if (b_down &&
+        !manual_ready &&
+        yaw_fold_started &&
+        std::fabs(dpitch.GetRelativeAngle() - PITCH_TARGET)<= ARRIVE_ERROR &&
+        std::fabs(xpitch.GetRelativeAngle() - PITCH_TARGET)<= ARRIVE_ERROR &&
+        std::fabs(xyaw.GetRelativeAngle() - YAW_FOLD)<= ARRIVE_ERROR &&
+        std::fabs(xyaw.GetRealSpeed())< ZERO_SPEED_LIMIT)
+    {
+        manual_ready = true;
     }
 }
 
-void FoldI6xRemoteTaskStep()
+void FoldI6xRemoteTaskStep(bool allow_motion)
 {
     // 原任务入口复用同一折叠执行流程。
     using namespace FSi6XConfig;
     const auto& input = I6xControl::GetState();
     const auto& sw = input.rc.switch_position;
     static bool fold_requested = false;
+
+    if (!allow_motion)
+    {
+        if (!input.run)
+            fold_requested = false;
+
+        FoldCommandTaskStep(input.rc, input.run, fold_requested,
+                            0.0f, 0.0f, true);
+        return;
+    }
+
     if (!input.run || sw[SWB] == SWITCH_LOW) fold_requested = false;
-    if (input.run && sw[SWA] == SWITCH_LOW && sw[SWB] == SWITCH_HIGH &&
-        sw[SWC] == SWITCH_LOW && sw[SWD] == SWITCH_LOW) fold_requested = true;
+    if (input.run && sw[SWB] == SWITCH_HIGH && sw[SWC] == SWITCH_LOW ) fold_requested = true;
     const bool manual = fold_requested && sw[SWA] == SWITCH_LOW &&
         sw[SWB] == SWITCH_HIGH && sw[SWD] == SWITCH_LOW;
     const float stick = I6xControl::Axis(input.rc.channel[RIGHT_Y]);
-    const float pitch_step = manual && sw[SWC] == SWITCH_LOW
+    const float xpitch_step = manual && sw[SWC] == SWITCH_LOW
         ? I6xControl::kPitchSign * stick * I6xControl::kPitchSpeed * input.dt : 0.0f;
-    const float yaw_step = manual && sw[SWC] == SWITCH_MID
+    const float xyaw_step = manual && sw[SWC] == SWITCH_MID
         ? I6xControl::kXyawSign * stick * I6xControl::kXyawSpeed * input.dt : 0.0f;
-    FoldCommandTaskStep(input.rc, input.run, fold_requested, pitch_step, yaw_step);
+    FoldCommandTaskStep(input.rc, input.run, fold_requested, xpitch_step, xyaw_step,false);
 }
-// void FoldI6xRemoteTaskStep() {
-//
-//     auto& input = I6xControl::GetState();
-//     auto& dpitch = Dpicth::Instance();
-//     auto& xpitch = Xpicth::Instance();
-//
-//     constexpr float TARGET_ANGLE = PI / 2.0f; // +90°
-//     constexpr float ZERO_SPEED_LIMIT = 0.20f; // rad/s
-//     constexpr uint32_t ZERO_SETTLE_MS = 100U;
-//
-//     static bool calibrated = false;
-//     static bool waiting_for_b_up = true;
-//     static bool settling = false;
-//     static bool fault = false; // 当前故障状态；条件恢复后自动清除，不锁存
-//     static uint32_t stable_since = 0U;
-//
-//     dpitch.InitRobotControl();
-//     xpitch.InitRobotControl();
-//
-//     if (!dpitch.IsRobotControlInitialized() ||
-//         !xpitch.IsRobotControlInitialized())
-//     {
-//         return;
-//     }
-//
-//     const auto stop_both = [&]()
-//     {
-//         dpitch.SetEnable(false);
-//         xpitch.SetEnable(false);
-//         dpitch.RunControl();
-//         xpitch.RunControl();
-//     };
-//
-//     const uint8_t b = input.rc.switch_position[FSi6XConfig::SWB];
-//     const bool b_up = b == I6xControl::kUp;
-//     const bool b_down = b == I6xControl::kDown; // HIGH
-//
-//     // 遥控失联、急停或 B 档位无效：两轴都失能。
-//     if (!input.rc.is_online || !input.run || (!b_up && !b_down))
-//     {
-//         waiting_for_b_up = true;
-//         settling = false;
-//         stop_both();
-//         return;
-//     }
-//
-//     // 标零时要求 B 在上位、两轴在线无故障且都已静止。
-//     if (!calibrated)
-//     {
-//         fault = false;
-//         dpitch.SetEnable(false);
-//         xpitch.SetEnable(false);
-//
-//         // 先刷新编码器反馈，再检查静止条件。
-//         dpitch.RunControl();
-//         xpitch.RunControl();
-//
-//         const float dpitch_speed = dpitch.GetRealSpeed();
-//         const float xpitch_speed = xpitch.GetRealSpeed();
-//
-//         const bool can_zero =
-//             b_up &&
-//             dpitch.IsOnline() &&
-//             xpitch.IsOnline() &&
-//             dpitch.GetMotorState() == 0U &&
-//             xpitch.GetMotorState() < 0x08U &&
-//             std::isfinite(dpitch_speed) &&
-//             std::isfinite(xpitch_speed) &&
-//             std::fabs(dpitch_speed) < ZERO_SPEED_LIMIT &&
-//             std::fabs(xpitch_speed) < ZERO_SPEED_LIMIT;
-//
-//         if (!can_zero)
-//         {
-//             return;
-//         }
-//         // 分别调用，确保两个轴都会尝试标零。
-//         const bool dpitch_zero_ok = dpitch.SetCurrentAsZero();
-//         const bool xpitch_zero_ok = xpitch.SetCurrentAsZero();
-//
-//         calibrated =
-//             dpitch_zero_ok &&
-//             xpitch_zero_ok &&
-//             dpitch.IsReady() &&
-//             xpitch.IsReady();
-//
-//         fault = !calibrated;
-//         settling = false;
-//
-//         // 标零完成后本周期不使能；下一周期再响应拨杆。
-//         stop_both();
-//         return;
-//     }
-//
-//     // fault 只反映当前轴状态，不锁存；条件恢复后下一周期即可继续。
-//     fault = !dpitch.IsReady() ||
-//             !xpitch.IsReady() ||
-//             dpitch.GetMotorState() != 0U ||
-//             xpitch.GetMotorState() >= 0x08U;
-//
-//     if (fault)
-//     {
-//         calibrated = false;
-//         waiting_for_b_up = true;
-//         stop_both();
-//         return;
-//     }
-//
-//     // 急停或遥控恢复后，要求先把 B 拨回上位。
-//     if (waiting_for_b_up)
-//     {
-//         stop_both();
-//
-//         if (!b_up)
-//             return;
-//
-//         waiting_for_b_up = false;
-//     }
-//
-//     // B 下位 HIGH：两轴同时以 +90° 为目标。
-//     // B 上位：两轴同时回到各自软件零点 0°。
-//     const float dpitch_target = b_down ? -3.142 / 2.0f : 0.0f;
-//     const float xpitch_target = b_down ? -PI / 2.0f : 0.0f;
-//
-//     dpitch.SetEnable(true);
-//     xpitch.SetEnable(true);
-//
-//     dpitch.SetTargetAngle(dpitch_target);
-//     xpitch.SetTargetAngle(xpitch_target);
-//
-//     dpitch.RunControl();
-//     xpitch.RunControl();
-//
-//     fault = !dpitch.IsEnabled() || !xpitch.IsEnabled();
-//     if (fault)
-//     {
-//         fault = true;
-//         waiting_for_b_up = true;
-//         stop_both();
-//     }
-//
-// }
-    // auto& input = I6xControl::GetState();
-    // auto& xyaw = Xyaw::Instance();
-    //
-    // constexpr float DEG_TO_RAD = PI / 180.0f;
-    // constexpr float TURN_ANGLE = 90.0f * DEG_TO_RAD;
-    // constexpr float LIMIT_MARGIN = 1.0f * DEG_TO_RAD;
-    //
-    // static bool limits_configured = false;
-    // static bool zero_calibrated = false;
-    // static bool waiting_for_b_up = true;
-    // static bool settling = false;
-    // static uint32_t stable_since = 0U;
-    //
-    // xyaw.Init();
-    // if (!xyaw.IsInitialized())
-    //     return;
-    //
-    // // 允许 0°～90°目标，并在两端留 1°保护余量。
-    // if (!limits_configured)
-    // {
-    //     xyaw.SetEnable(false);
-    //     limits_configured = xyaw.SetAngleLimits(
-    //         -LIMIT_MARGIN,
-    //         TURN_ANGLE + LIMIT_MARGIN,
-    //         LIMIT_MARGIN);
-    //
-    //     if (!limits_configured)
-    //     {
-    //         xyaw.RunControl();
-    //         return;
-    //     }
-    // }
-    //
-    // const uint8_t b = input.rc.switch_position[FSi6XConfig::SWB];
-    // const bool b_up = b == I6xControl::kUp;
-    // const bool b_down = b == I6xControl::kDown; // B 为 HIGH
-    //
-    // // 遥控失联、急停或 B 在中位时停止输出。
-    // if (!input.rc.is_online || !input.run || (!b_up && !b_down))
-    // {
-    //     xyaw.SetEnable(false);
-    //     waiting_for_b_up = true;
-    //     settling = false;
-    //     xyaw.RunControl();
-    //     return;
-    // }
-    //
-    // // 首次在 B 上位静止 100 ms 后，将当前位置标为软件零点。
-    // if (!zero_calibrated)
-    // {
-    //     xyaw.SetEnable(false);
-    //
-    //     const float speed = xyaw.GetRealSpeed();
-    //     const bool can_zero =
-    //         b_up &&
-    //         xyaw.IsOnline() &&
-    //         xyaw.GetMotorState() < 0x08U &&
-    //         std::isfinite(speed) &&
-    //         std::fabs(speed) < 0.05f;
-    //
-    //     if (!can_zero)
-    //     {
-    //         settling = false;
-    //     }
-    //     else
-    //     {
-    //         if (!settling)
-    //         {
-    //             stable_since = HAL_GetTick();
-    //             settling = true;
-    //         }
-    //
-    //         if (HAL_GetTick() - stable_since >= 100U)
-    //             zero_calibrated = xyaw.SetCurrentAsZero() && xyaw.IsReady();
-    //     }
-    //
-    //     xyaw.RunControl();
-    //     return;
-    // }
-    //
-    // if (!xyaw.IsReady() || xyaw.GetMotorState() >= 0x08U)
-    // {
-    //     xyaw.SetEnable(false);
-    //     waiting_for_b_up = true;
-    //     xyaw.RunControl();
-    //     return;
-    // }
-    //
-    // // 急停或失联恢复后，先把 B 拨回上位。
-    // if (waiting_for_b_up)
-    // {
-    //     xyaw.SetEnable(false);
-    //     if (!b_up)
-    //     {
-    //         xyaw.RunControl();
-    //         return;
-    //     }
-    //     waiting_for_b_up = false;
-    // }
-    //
-    // xyaw.SetEnable(true);
-    // xyaw.SetTargetAngle(b_down ? TURN_ANGLE : 0.0f);
-    // xyaw.RunControl();
+

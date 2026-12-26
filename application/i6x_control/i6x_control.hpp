@@ -15,13 +15,13 @@ namespace I6xControl
 using namespace FSi6XConfig;
 
 // 遥控控制参数，各功能模块按需使用。
-constexpr float kMoveSpeed = 1500.0f;      // 底盘平动线速度，mm/s
-constexpr float kSpinSpeed = 4.0f;         // 底盘原地旋转角速度，rad/s
-constexpr float kDyawSpeed = 4.5f;         // 大 yaw 手动角速度，rad/s
-constexpr float kPitchSpeed = 1.5f;        // 小 pitch 手动角速度，rad/s
-constexpr float kXyawSpeed = 1.5f;         // 小 yaw 手动角速度，rad/s
-constexpr float kWheelSpeed = 200.0f;      // 摩擦轮转子目标转速，rad/s
-constexpr float kBurstRotorSpeed = 25.0f;  // 连发时拨弹盘转子转速，rad/s
+constexpr float kMoveSpeed = 2000.0f;      // 底盘平动线速度，mm/s
+constexpr float kSpinSpeed = 5.5f;         // 底盘原地旋转角速度，rad/s
+constexpr float kDyawSpeed = 5.8f;         // 大 yaw 手动角速度，rad/s
+constexpr float kPitchSpeed = 2.0f;        // 小 pitch 手动角速度，rad/s
+constexpr float kXyawSpeed = 4.5f;         // 小 yaw 手动角速度，rad/s
+constexpr float kWheelSpeed = 730.0f;      // 摩擦轮转子目标转速，rad/s
+constexpr float kBurstRotorSpeed = 1780.0f;  // 连发时拨弹盘转子转速，rad/s
 
 constexpr uint8_t kUp = SWITCH_LOW;     // 拨杆在上
 constexpr uint8_t kDown = SWITCH_HIGH;  // 拨杆在下

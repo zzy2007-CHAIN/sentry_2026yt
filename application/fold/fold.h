@@ -142,9 +142,11 @@ private:
 
 // 命令层入口，保留原标零、到位和三轴动作顺序。
 void FoldCommandTaskStep(const FSi6XConfig::Output& rc, bool run,
-                         bool fold_requested, float pitch_step_rad, float yaw_step_rad);
+                         bool fold_requested, float pitch_step_rad,
+                         float yaw_step_rad, bool paused = false);
 
-void FoldI6xRemoteTaskStep();
+
+void FoldI6xRemoteTaskStep(bool allow_motion = true);
 
 
 #endif //SENTRY_YT2026_FOLD_H

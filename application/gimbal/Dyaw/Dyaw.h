@@ -11,7 +11,6 @@
 #define BASIC_FRAMEWORKSB_2026_DYAW_H
 
 #include "DM4310.h"
-#include "chassis.h"
 #include <cmath>
 #include "arm_math.h"
 #include "robot_comm.h"
@@ -242,7 +241,7 @@ private:
     bool zero_position_valid = false;///< 软件零位有效标志
     bool robot_control_initialized = false; ///< 底盘和 yaw 均已注册
     //正前方对齐时实测的编码器角度。
-    static constexpr float DYAW_ZERO_RAD =0.0f;
+    static constexpr float DYAW_ZERO_RAD =0.0;
 
 //     RC_Ctl_t remote_data{};           ///< 最近一帧有效遥控器数据
 //     uint16_t remote_yaw_wheel = RC_CH_VALUE_OFFSET; ///< 左拨轮，来自 DBUS 原始帧
@@ -269,16 +268,19 @@ private:
 //     static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
 //     static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
 //     static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
-//     /** @} */
-    /** @name MIT 协议量程，必须与 DM4310 驱动保持一致 */
-    /** @{ */
-    static constexpr float DYaw_MIT_Position_Min = -12.5f;
-    static constexpr float DYaw_MIT_Position_Max = 12.5f;
+
+
+    static constexpr float DYaw_MIT_Position_Min = -3.1415926f;
+    static constexpr float DYaw_MIT_Position_Max = 3.1415926f;
     static constexpr float DYaw_MIT_Velocity_Min = -30.0f;
     static constexpr float DYaw_MIT_Velocity_Max = 30.0f;
     static constexpr float DYaw_MIT_Torque_Min = -10.0f;
     static constexpr float DYaw_MIT_Torque_Max = 10.0f;
-    /** @} */
+
+    // 共享驱动按 ±12.5 解码，换算为 Dyaw 实际的 ±π
+    static constexpr float DYaw_Position_Scale =
+        DYaw_MIT_Position_Max / 12.5f;
+
 };
 
 // 由遥控采样任务调用；Dyaw 单例在本模块实现中获取。

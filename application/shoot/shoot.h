@@ -82,6 +82,7 @@ public:
     float dt);
 
 private:
+
     Shoot() = default;
     Shoot(const Shoot&) = delete;
     Shoot& operator=(const Shoot&) = delete;
@@ -96,6 +97,8 @@ private:
 
     Shoot_3508::ShootData data{};
 
+    bool boost_knob_was_at_end = false;
+    bool boost_single_active = false;
     bool initialized = false;
     bool enable_requested = false;
     bool output_allowed = false;
@@ -103,15 +106,15 @@ private:
     float target_speed = 0.0f;
 
     /** 电调 ID，按实际拨码修改，同总线不能重复 */
-    static constexpr uint8_t LEFT_MOTOR_ID = 6U;
-    static constexpr uint8_t RIGHT_MOTOR_ID = 7U;
+    static constexpr uint8_t LEFT_MOTOR_ID = 1U;
+    static constexpr uint8_t RIGHT_MOTOR_ID = 2U;
 
     /** 编码器坐标下的左右旋转方向，按机构修改 */
-    static constexpr float LEFT_DIRECTION = 1.0f;
-    static constexpr float RIGHT_DIRECTION = -1.0f;
+    static constexpr float LEFT_DIRECTION = -1.0f;
+    static constexpr float RIGHT_DIRECTION = 1.0f;
 
     /** 速度环输出电流限制，A */
-    static constexpr float MAX_CURRENT = 10.0f;
+    static constexpr float MAX_CURRENT = 15.0f;
 
     /** 电机温度保护阈值，℃，按实际需求调整 */
     static constexpr float MAX_TEMPERATURE = 80.0f;

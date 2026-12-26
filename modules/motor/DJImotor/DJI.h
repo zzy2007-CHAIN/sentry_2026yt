@@ -154,6 +154,27 @@ public:
      */
     float GetPowerEstimate() const { return Power_Estimate; }
 
+    void SetAngleLoopEnabled(bool enable)
+    {
+        const auto angle_bit = static_cast<uint8_t>(LoopType::ANGLE_LOOP);
+        const bool was_enabled = (setting_.close_loop_type_mask & angle_bit) != 0U;
+
+        if (was_enabled == enable) {
+            return;
+        }
+
+        if (enable) {
+            setting_.close_loop_type_mask |= angle_bit;
+            setting_.outer_loop_type = LoopType::ANGLE_LOOP;
+        } else {
+            setting_.close_loop_type_mask &= static_cast<uint8_t>(~angle_bit);
+            setting_.outer_loop_type = LoopType::SPEED_LOOP;
+        }
+
+        controller_.angle_PID.reset();
+        controller_.speed_PID.reset();
+    }
+
 protected:
 
     /**

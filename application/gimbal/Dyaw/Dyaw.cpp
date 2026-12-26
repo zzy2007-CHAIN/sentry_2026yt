@@ -54,17 +54,17 @@ void Dyaw::Init()
 
         // 本板角度环输出目标角速度，速度环输出目标力矩；电流环未启用
         .angle_pid_config = {
-                                .kp = 8.5f,
+                                .kp = 10.00f,
                                 .ki = 0.0f,
                                 .kd = 0.0f,
                                 .max_out = 70.0f,    //最大角速度输出/rad
                                 .improve_flags = Control::PID::DerivativeFilter,
                                 .deriv_lpf_rc = 0.005f,   // 5 ms
         },
-        .speed_pid_config = {.kp = 3.63f,
+        .speed_pid_config = {.kp = 4.70f,
                                 .ki = 1.55f,
                                 .kd = 0.0f,
-                                .max_out = 25.0f,   // 力矩输出，N·m
+                                .max_out = 45.0f,   // 力矩输出，N·m
                                 .improve_flags = Control::PID::IntegralLimit
                                 |Control::PID::ChangingIntRate,
                                 .integral_limit = 10.0f,
@@ -127,81 +127,6 @@ void Dyaw::InitRobotControl()
     robot_control_initialized = initialized;
 }
 
-// void Dyaw::UpdateRobotControl()
-// {
-//     if (!robot_control_initialized)
-//         return;
-//     // 在应用层补充解析 DBUS 第五通道（byte16/17），不改动 DR16 模块。
-//     // 短暂屏蔽中断，使拨杆、摇杆、拨轮和帧计数来自同一次接收快照。
-//     const uint32_t irq_state = __get_PRIMASK();
-//     __disable_irq();
-//     const uint32_t frame_count = dr16_frame_count;
-//     if (frame_count != last_remote_frame_count)
-//     {
-//         remote_data = *DR16_GetData();
-//         remote_yaw_wheel = (static_cast<uint16_t>(dr16_raw_data[16]) |
-//                             (static_cast<uint16_t>(dr16_raw_data[17]) << 8)) & 0x07FFU;
-//         last_remote_frame_count = frame_count;
-//         last_remote_tick = HAL_GetTick();
-//     }
-//     __set_PRIMASK(irq_state);
-//
-//     const bool remote_online = frame_count != 0U &&
-//                                (HAL_GetTick() - last_remote_tick) <= Remote_Lost_Timeout;
-//     UpdateRemoteControl(
-//     remote_data,
-//     remote_online,
-//     robot_angle::Instance().GetChassisOmega(),
-//     Control_Period,
-//     remote_yaw_wheel);
-//
-//     // 调试位：0 初始化、1 遥控在线、2 拨杆有效、3 非急停、
-//     // 4 yaw 在线、5 yaw 已取零位、6 输出使能、7 四轮全部在线。
-//     const bool switches_valid = IsValidRemoteSwitch(remote_data.rc.s1) &&
-//                                 IsValidRemoteSwitch(remote_data.rc.s2);
-//     const bool emergency_stop = remote_data.rc.s1 == RC_SW_DOWN &&
-//                                 remote_data.rc.s2 == RC_SW_DOWN;
-//     robot_debug_flags = 1U |
-//                         (remote_online ? 1U << 1 : 0U) |
-//                         (switches_valid ? 1U << 2 : 0U) |
-//                         (!emergency_stop ? 1U << 3 : 0U) |
-//                         (IsOnline() ? 1U << 4 : 0U) |
-//                         (IsReady() ? 1U << 5 : 0U) |
-//                         (IsEnabled() ? 1U << 6 : 0U) |
-//                         (robot_debug_wheel_mask == 0x0FU ? 1U << 7 : 0U);
-//
-//     // 其余未使用字段置零；速度为云台坐标系下的 mm/s，由底盘板完成坐标变换。
-//     Chassis_Ctrl_Cmd_s chassis_cmd{};
-//     if (IsEnabled() && IsReady())
-//     {
-//         // 平移命令始终在云台坐标系下定义：x 向前，y 向左。
-//         chassis_cmd.vx = static_cast<int16_t>(
-//             -NormalizeRemoteChannel(remote_data.rc.ch3) * Max_Chassis_Speed);
-//         chassis_cmd.vy = static_cast<int16_t>(
-//             NormalizeRemoteChannel(remote_data.rc.ch2) * Max_Chassis_Speed);
-//         // 分离模式由通道 0 控制小陀螺，不做偏角跟随；平移仍以云台为正前方。
-//         const bool separated_mode = IsSeparatedMode(remote_data);
-//         chassis_cmd.chassis_mode = separated_mode
-//                                        ? CHASSIS_NO_FOLLOW
-//                                        : CHASSIS_FOLLOW_GIMBAL_YAW;
-//         // wz 协议单位为 0.01 rad/s，摇杆向右为顺时针（负 yaw）。
-//         chassis_cmd.wz = separated_mode ? static_cast<int16_t>(
-//             -NormalizeRemoteChannel(remote_data.rc.ch0) * Max_Chassis_Omega * 100.0f) : 0;
-//         chassis_cmd.gimbal_mode = GIMBAL_GYRO_MODE;
-//     }
-//     else
-//     {
-//         chassis_cmd.chassis_mode = CHASSIS_ZERO_FORCE;
-//         chassis_cmd.gimbal_mode = GIMBAL_ZERO_FORCE;
-//     }
-//
-//     // 编码器相对软件零位的角度 rad -> 0.01°，不是 IMU 的世界 yaw。
-//     // 上电取零位时，云台应朝向底盘正前方。
-//     chassis_cmd.offset_angle = static_cast<int16_t>(
-//     std::lround(GetRelativeAngle() * RAD_TO_DEG * 100.0f));
-//
-//     robot_angle::Instance().SendChassisCommand(chassis_cmd);
-// }
 
 void Dyaw::UpdateRobotControl()
 {
@@ -229,113 +154,6 @@ void Dyaw::Update()
     YawMotionPlan();
 }
 
-// void Dyaw::UpdateRemoteControl(const RC_Ctl_t& remote,
-//                                bool remote_online,
-//                                float chassis_omega,
-//                                float dt,
-//                                uint16_t yaw_wheel)
-// {
-//     // DT7 两个拨杆同时向下为整车急停；失联或拨杆无效时禁止输出，保持电机使能。
-//     const bool switches_valid = IsValidRemoteSwitch(remote.rc.s1) &&
-//                                 IsValidRemoteSwitch(remote.rc.s2);
-//     const bool emergency_stop = remote.rc.s1 == RC_SW_DOWN &&
-//                                 remote.rc.s2 == RC_SW_DOWN;
-//     const bool operator_enabled = remote_online && switches_valid && !emergency_stop;
-//     SetEnable(operator_enabled);
-
-//     UpdateMeasure();
-
-//     chassis_speed_ff =
-//     std::isfinite(chassis_omega) ? -chassis_omega : 0.0f;
-
-//     // if (operator_enabled && std::isfinite(chassis_omega) &&
-//     //     std::isfinite(dt) && dt > 0.0f)
-//     if (operator_enabled &&
-//     world_target_valid &&
-//     std::isfinite(data.world_yaw) &&
-//     std::isfinite(dt) && dt > 0.0f)
-//     {
-//         // 分离模式只使用左拨轮；拨轮越界时按中位处理，避免无效值驱动云台。
-//         const uint16_t yaw_channel = IsSeparatedMode(remote)
-//             ? ((yaw_wheel >= RC_CH_VALUE_MIN && yaw_wheel <= RC_CH_VALUE_MAX)
-//                    ? yaw_wheel : RC_CH_VALUE_OFFSET)
-//             : remote.rc.ch0;
-//         // 沿用遥控器通道正向对应顺时针（负 yaw）的方向约定。
-//         const float world_yaw_speed =
-//             -NormalizeRemoteChannel(yaw_channel) * Max_Yaw_Speed;
-
-//         // 下面注释行是旧的无 IMU 补偿方案；当前积分世界 yaw 目标，前馈在 Update 中计算。
-//         // SetTargetSpeed(world_yaw_speed - chassis_omega, dt);
-//         if (world_target_valid)
-//             world_target_yaw =
-//                 NormalizeAngle(world_target_yaw + world_yaw_speed * dt);
-//     }'
-
-// }
-
-// void Dyaw::UpdateI6xRemote(
-//     const FSi6XConfig::Output& rc,
-//     bool run,
-//     const modules::InertialSystem::Attitude& imu,
-//     float dt)
-// {
-//     auto& state = I6xControl::GetState();
-//
-//     // 与旧工程一致：缓存最近一次有效姿态。
-//     static float cached_yaw =
-//         std::numeric_limits<float>::quiet_NaN();
-//     static uint32_t cached_tick = 0U;
-//
-//     const uint32_t now = HAL_GetTick();
-//
-//     if (imu.valid && std::isfinite(imu.yaw_rad))
-//     {
-//         cached_yaw = imu.yaw_rad;
-//         cached_tick = imu.sample_tick;
-//     }
-//
-//     const bool imu_ok =
-//         std::isfinite(cached_yaw) &&
-//         now - cached_tick <= 100U;
-//
-//     SetImuYaw(
-//         imu_ok
-//             ? cached_yaw
-//             : std::numeric_limits<float>::quiet_NaN());
-//
-//     SetEnable(run && imu_ok);
-//
-//     // 与旧工程一致：先更新反馈和目标初始化状态。
-//     UpdateMeasure();
-//
-//     // 接收底盘实际角速度，恢复速度前馈。
-//     auto& chassis = robot_angle_comm::Instance();
-//     chassis.Update(imu);
-//
-//     const float chassis_omega = chassis.GetChassisOmega();
-//     chassis_speed_ff =
-//         std::isfinite(chassis_omega) ? -chassis_omega : 0.0f;
-//
-//     if (!run || !imu_ok ||
-//         !world_target_valid ||
-//         !std::isfinite(dt) || dt <= 0.0f)
-//     {
-//         state.dyaw_tracking = false;
-//         return;
-//     }
-//
-//     // 直接积分唯一的世界角度目标，摇杆回中时保持。
-//     const float world_yaw_speed =
-//         -I6xControl::Axis(rc.channel[FSi6XConfig::RIGHT_X]) *
-//         I6xControl::kDyawSpeed;
-//
-//     world_target_yaw = NormalizeAngle(
-//         world_target_yaw + world_yaw_speed * dt);
-//
-//     // 共用变量只同步记录结果，不再另行维护一个控制目标。
-//     state.dyaw_target = world_target_yaw;
-//     state.dyaw_tracking = true;
-// }
 
 void Dyaw::UpdateI6xRemote(
     const FSi6XConfig::Output& rc,
@@ -346,15 +164,6 @@ void Dyaw::UpdateI6xRemote(
     auto& state = I6xControl::GetState();
     // 每周期先清零，回中、急停或输入无效时不保留补偿。
     SetTorqueFeedforward(0.0f);
-
-    // const bool imu_ok =
-    //     imu.valid &&
-    //     HAL_GetTick() - imu.sample_tick <= 20U &&
-    //     std::isfinite(imu.yaw_rad);
-    //
-    // SetImuYaw(imu_ok
-    //     ? imu.yaw_rad
-    //     : std::numeric_limits<float>::quiet_NaN());
 
     // 缓存最近一次有效姿态，与旧工程采用相同的 100ms 超时。
     static float last_imu_yaw = 0.0f;
@@ -386,26 +195,7 @@ void Dyaw::UpdateI6xRemote(
         : 0.0f;
 
     SetEnable(run && imu_ok);
-    // static float last_imu_yaw = 0.0f;
-    // static uint32_t last_imu_tick = 0U;
-    // static bool have_imu_sample = false;
-    //
-    // if (imu.valid && std::isfinite(imu.yaw_rad))
-    // {
-    //     last_imu_yaw = imu.yaw_rad;
-    //     last_imu_tick = imu.sample_tick;  // 必须使用源采样时间
-    //     have_imu_sample = true;
-    // }
-    //
-    // const bool imu_ok =
-    //     have_imu_sample &&
-    //     HAL_GetTick() - last_imu_tick <= 100U;
-    //
-    // SetImuYaw(imu_ok
-    //     ? last_imu_yaw
-    //     : std::numeric_limits<float>::quiet_NaN());
-    //
-    // SetEnable(run && imu_ok);
+
     Update();
 
     if (!run || !imu_ok || !IsReady())
@@ -489,26 +279,21 @@ void Dyaw::UpdateMeasure()
     // 一次性复制反馈，避免回绕时位置与计圈值来自不同帧
     const uint32_t irq_state = __get_PRIMASK();
     __disable_irq();
-    const Motor::DM4310Measure measure = motor->GetMeasure();
+    Motor::DM4310Measure measure = motor->GetMeasure();
     __set_PRIMASK(irq_state);
 
-    // 前提：已确认反馈实际按 ±12.5 rad 回绕
-    constexpr float feedback_period = 25.0f;
+    measure.position *= DYaw_Position_Scale;
+
+    constexpr float feedback_period =
+        DYaw_MIT_Position_Max - DYaw_MIT_Position_Min;
 
     const float motor_total_angle =
         measure.position
         + static_cast<float>(measure.total_round) * feedback_period;
+
     // const Motor::DM4310Measure& measure = motor->GetMeasure();
     // const float motor_total_angle = GetMotorTotalAngle();
 
-    // 首次收到有效反馈时，将当前云台方向设置为软件零位
-    // if (!zero_position_valid)
-    // {
-    //     zero_motor_angle = measure.position;
-    //     zero_motor_total_angle = motor_total_angle;
-    //     target_angle = 0.0f;
-    //     zero_position_valid = true;
-    // }
 
     if (!zero_position_valid)
     {
@@ -528,13 +313,12 @@ void Dyaw::UpdateMeasure()
         zero_position_valid = true;
     }
 
-    // data.relative_angle = NormalizeAngle(DYaw_Direction * (measure.position - zero_motor_angle));
-    // data.total_angle = DYaw_Direction * (motor_total_angle - zero_motor_total_angle);
     // 先计算相对零位的连续角度
     data.total_angle =
         DYaw_Direction * (motor_total_angle - zero_motor_total_angle);
     // 再转换成底盘需要的 [-PI, PI) 差角
-    data.relative_angle = NormalizeAngle(data.total_angle);
+    data.relative_angle =
+    NormalizeAngle(DYaw_Direction * (measure.position - zero_motor_angle));
     data.real_speed = DYaw_Direction * measure.velocity;
     data.mos_temperature = measure.mos_temperature;
     data.rotor_temperature = measure.rotor_temperature;
@@ -551,23 +335,12 @@ void Dyaw::UpdateMeasure()
 
 void Dyaw::YawMotionPlan()
 {
-    // // 目标角度同时受机械限位和 MIT p_des 协议范围限制
-    // target_angle = LimitTarget(target_angle);
-    //
-    // // 将云台逻辑角度转换回电机编码器方向
-    // const float motor_target_angle = zero_motor_angle + Yaw_Direction * target_angle;
 
-    // 使 PID 走最短角差，避免 +179° 到 -179° 被当成转 358°
     const float error = NormalizeAngle(world_target_yaw - data.world_yaw);
 
     motor->SetRef(data.world_yaw + error);
     motor->SetTorqueFeedforward(DYaw_Direction * torque_feedforward);
 
-    // // MIT 模式：驱动器内部执行 Kp*(p_des-p) + Kd*(v_des-v) + t_ff
-    // motor->SetPositionRef(motor_target_angle);
-    // motor->SetVelocityLimit(DYaw_Direction * target_speed);
-    // motor->SetMITGains(DYaw_MIT_Kp, DYaw_MIT_Kd);
-    // motor->SetTorqueFeedforward(Yaw_Direction * torque_feedforward);
 }
 
 void Dyaw::SafetyCheck()
@@ -646,9 +419,16 @@ void Dyaw::SetCurrentAsZero()
     if (!IsOnline())
         return;
 
-    const Motor::DM4310Measure& measure = motor->GetMeasure();
-    zero_motor_angle = measure.position;
-    zero_motor_total_angle = GetMotorTotalAngle();
+    const uint32_t irq_state = __get_PRIMASK();
+    __disable_irq();
+    const Motor::DM4310Measure measure = motor->GetMeasure();
+    __set_PRIMASK(irq_state);
+
+    constexpr float feedback_period =
+        DYaw_MIT_Position_Max - DYaw_MIT_Position_Min;
+
+    zero_motor_angle =measure.position * DYaw_Position_Scale;
+    zero_motor_total_angle =zero_motor_angle + static_cast<float>(measure.total_round) * feedback_period;
 
     data.relative_angle = 0.0f;
     data.total_angle = 0.0f;
@@ -672,6 +452,7 @@ uint8_t Dyaw::GetMotorState() const
     return motor == nullptr ? 0U : motor->GetErrorCode();
 }
 
+//此处未调用
 void Dyaw::GimbalToChassis(float gimbal_vx,
                            float gimbal_vy,
                            float& chassis_vx,
@@ -680,7 +461,7 @@ void Dyaw::GimbalToChassis(float gimbal_vx,
     const float cos_yaw = std::cos(data.relative_angle);
     const float sin_yaw = std::sin(data.relative_angle);
 
-    // v_chassis = R(yaw_offset) * v_gimbal
+
     chassis_vx = gimbal_vx * cos_yaw - gimbal_vy * sin_yaw;
     chassis_vy = gimbal_vx * sin_yaw + gimbal_vy * cos_yaw;
 }
@@ -720,8 +501,16 @@ float Dyaw::GetMotorTotalAngle() const
     if (motor == nullptr)
         return 0.0f;
 
-    const Motor::DM4310Measure& measure = motor->GetMeasure();
-    return measure.position + static_cast<float>(measure.total_round) * (DYaw_MIT_Position_Max - DYaw_MIT_Position_Min);
+    const uint32_t irq_state = __get_PRIMASK();
+    __disable_irq();
+    const Motor::DM4310Measure measure = motor->GetMeasure();
+    __set_PRIMASK(irq_state);
+
+    constexpr float feedback_period =
+        DYaw_MIT_Position_Max - DYaw_MIT_Position_Min;
+
+    return measure.position * DYaw_Position_Scale
+         + static_cast<float>(measure.total_round) * feedback_period;
 }
 
 float Dyaw::NormalizeAngle(float angle)

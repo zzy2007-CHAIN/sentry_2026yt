@@ -1,22 +1,15 @@
-//
-// Created by LENOVO on 2026/10/12.
-//
 #include "task.h"
 #include "bsp_dwt.h"
 #include "Daemon.h"
-#include "spi.h"
 #include "usb_device.h"
 #include "cmsis_os.h"
-#include "bsp_pwm.h"
-#include "usart.h"
 #include "INS_Task.h"
 #include "BMI088.h"
-#include "robot_comm.h"
 #include "USB_GPS.h"
 #include "Dyaw.h"
-#include "i6x_control.hpp"
 #include "fold.h"
-#include "shoot.h"
+#include "robot_cmd.h"
+#include "imu_task.h"
 
 extern "C" osMutexId robotControlMutexHandle;
 
@@ -31,10 +24,10 @@ void RobotInit() {
     __disable_irq();
     // 初始化DWT, 480MHz
     DWT_Init(480);
-    // 初始化PWM,用于陀螺仪温控
-    BSP_PWM_Init();
+    // // 初始化PWM,用于陀螺仪温控
+    // BSP_PWM_Init();
     // 配置电源输出（保持原来默认关闭的输出状态）
-    BSP_Power.Init();
+    BSP_Power.Init(false, false, true);  // 两路 24V 保持关闭，开启板载 5V
     // 电源的ADC
     ADC_Init(&hadc1, ADC_BUFFER_SIZE); // 128 点 = 64 组 PC4/PA5，ISR 内分通道平均
 
@@ -42,7 +35,6 @@ void RobotInit() {
 
 
 /****************************************** FreeRTOS任务 **********************************************/
-
 #ifdef __cplusplus
         extern "C"
 {
@@ -50,22 +42,14 @@ void RobotInit() {
 
     void RobotTask(void const *argument)
     {
-        // static USB_GPS_Send_60_RealTime_s test_frame{};
-        // static uint32_t last_send_tick = 0;
+        (void)argument;
         uint32_t task_tick = osKernelSysTick();
-        for (;;)
-        {
-            // const uint32_t now = HAL_GetTick();
-            // if (now - last_send_tick >= 100U) {
-            //     last_send_tick = now;
-            //     test_frame.speed_x = 2.0f;
-            //     USB_GPS_SendRealTime(&test_frame);
-            // }
-            I6xControl::UpdateInput();
-            DyawControlTaskStep();
-            ChassisI6xRemoteTaskStep();
-            FoldI6xRemoteTaskStep();
-            // ShootI6xRemoteTaskStep();
+
+        for (;;) {
+            if (osMutexWait(robotControlMutexHandle, osWaitForever) == osOK) {
+                RobotNavigationControlStep();
+                osMutexRelease(robotControlMutexHandle);
+            }
             osDelayUntil(&task_tick, 1);
         }
     }
@@ -92,19 +76,29 @@ void DaemonTask(void const * argument)
 
 //本板 BMI088 独立解算姿态，发布给 Dyaw 的角度闭环。
 void INS_Task(void const * argument) {
-        __attribute__((section(".AXI_SRAM"))) static modules::InertialSystem ins_sys(
-        { &hspi2, CS2_ACCEL_GPIO_Port, CS2_ACCEL_Pin, CS2_GYRO_GPIO_Port, CS2_GYRO_Pin },
-         sensors::BMI088::EnableCalib | sensors::BMI088::EnableTempCtrl); // 位标志用 | 同时启用，不能用 &
-        /// 1. 初始化 (包含传感器配置、校准和 PID 设置)
-        imu_init_status = ins_sys.init();
+        // __attribute__((section(".AXI_SRAM"))) static modules::InertialSystem ins_sys(
+        // { &hspi2, CS2_ACCEL_GPIO_Port, CS2_ACCEL_Pin, CS2_GYRO_GPIO_Port, CS2_GYRO_Pin },
+        //  sensors::BMI088::EnableCalib | sensors::BMI088::EnableTempCtrl); // 位标志用 | 同时启用，不能用 &
+        // /// 1. 初始化 (包含传感器配置、校准和 PID 设置)
+        // imu_init_status = ins_sys.init();
+        (void)argument;
+        static imu_task imu;
+        osDelay(200);  // 试验：给外置 IMU 留出上电启动时间
+        imu_init_status = imu.init();
         uint32_t task_tick = osKernelSysTick();
 
         for(;;)
         {
-            // 1. 系统更新 (1000Hz)
-            ins_sys.update();
-            attitude = ins_sys.getAttitude(); // 发布 yaw_rad、有效标志和采样时间；不再发送裸姿态帧。
-            // 2. 绝对延时，保证频率稳定
+            // // 1. 系统更新 (1000Hz)
+            // ins_sys.update();
+            // attitude = ins_sys.getAttitude(); // 发布 yaw_rad、有效标志和采样时间；不再发送裸姿态帧。
+            // // 2. 绝对延时，保证频率稳定
+            imu.update();
+            // 原子发布姿态，供其他任务读取。
+            const uint32_t irq = __get_PRIMASK();
+            __disable_irq();
+            attitude = imu.getAttitude();
+            __set_PRIMASK(irq);
             osDelayUntil(&task_tick, 1);
 
         }
@@ -112,10 +106,16 @@ void INS_Task(void const * argument) {
 void StartDefaultTask(void const * argument)
 {
     /* USER CODE BEGIN StartDefaultTask */
+        uint32_t task_tick = osKernelSysTick();
     for(;;)
      {
-        // USB_GPS_Task();
-        osDelay(1);
+        USB_GPS_Task();
+
+        if (osMutexWait(robotControlMutexHandle, osWaitForever) == osOK) {
+            RobotCMDTask();
+            osMutexRelease(robotControlMutexHandle);
+        }
+        osDelayUntil(&task_tick, 1);
      }
         /* USER CODE END StartDefaultTask */
 }

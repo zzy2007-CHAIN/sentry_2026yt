@@ -68,9 +68,6 @@ public:
     /** @brief 析构函数（单例由静态存储期管理，无需显式释放） */
     ~Xyaw() = default;
 
-    /** @name 单例及生命周期 */
-    /** @{ */
-
     /**
      * @brief 寄存器电机并完成初始化
      * @details 向 DMMotorManager 注册 DM4310（CAN 端口与 ID 见 .cpp 顶部常量），
@@ -119,10 +116,6 @@ public:
     /** @brief 获取 DM4310 驱动器状态码（反馈帧高 4 位），0 表示无故障 */
     uint8_t GetMotorState() const;
 
-    /** @} */
-
-    /** @name 上层控制接口：遥控、自瞄、大小 yaw 协同均可调用 */
-    /** @{ */
 
     /**
      * @brief 设置相对机械零位的目标角度
@@ -150,23 +143,6 @@ public:
     /** @brief 将目标同步到当前实际角度（首次使能或保护恢复后调用） */
     void ResetTargetToCurrent();
 
-    /** @} */
-
-    /** @name 零位标定 */
-    /** @{ */
-
-    /**
-     * @brief 将当前位置标定为软件零位
-     * @details 记录编码器连续角度作为零点，并清零相对角度、目标与力矩前馈。
-     * @return true 标定成功；false 正在输出、电机离线或反馈无效
-     * @note 仅在禁止输出且机构处于机械零位时调用；不向驱动器写入永久编码器零点。
-     */
-    bool SetCurrentAsZero();
-
-    /** @} */
-
-    /** @name 机械限幅配置 */
-    /** @{ */
 
     /**
      * @brief 配置机械角度边界及内侧安全余量
@@ -220,6 +196,10 @@ public:
     float GetTargetAngle() const;
 
     float UpdateI6xRemote(float vrb, bool run, float dt);
+
+    // 编码器绝对位置，单位 rad
+    static constexpr float XYAW_HOME_ENCODER_RAD = -1.15263f;
+    static constexpr float XYAW_FOLD_ENCODER_RAD = -3.00703f;
 
 
 
@@ -295,7 +275,7 @@ private:
     bool initialized = false;        ///< 电机注册完成标志
     bool enable_requested = false;   ///< 上层请求允许输出
     bool output_allowed = false;     ///< 经过保护检查后的实际许可
-    bool zero_position_valid = false;///< 软件零位是否有效
+    bool feedback_valid = false;  // 是否已取得有效编码器反馈
     bool limits_configured = false;  ///< 机械限位是否已配置
     bool target_valid = false;       ///< 是否存在有效的位置目标
 
@@ -307,7 +287,6 @@ private:
 
 
     /** @name 编码器零位与方向 */
-    float zero_motor_total_angle = 0.0f; ///< 软件零位对应的编码器连续角度，单位 rad
     float Xyaw_direction = 1.0f;          ///< +1 或 -1，用于统一机构正方向
 
 
@@ -323,11 +302,15 @@ private:
         Xyaw_4310::LimitState::NONE;
 
     /** 小 yaw 机械限位，单位 rad */
+    // 沿用原折叠任务的 ±105° 范围，以固定 HOME 位置为中心。
+    // 必须确认这段范围符合实际机械行程。
     static constexpr float XYAW_MIN_ANGLE =
-        -120.0f * 3.14159265358979323846f / 180.0f;
+        XYAW_HOME_ENCODER_RAD
+        - 120.0f * 3.14159265358979323846f / 180.0f;
 
     static constexpr float XYAW_MAX_ANGLE =
-         120.0f * 3.14159265358979323846f / 180.0f;
+        XYAW_HOME_ENCODER_RAD
+        + 120.0f * 3.14159265358979323846f / 180.0f;
 
     /** 限位内侧安全余量，单位 rad */
     static constexpr float XYAW_LIMIT_MARGIN =
@@ -337,28 +320,18 @@ private:
     static constexpr float XYAW_DEFAULT_MAX_SPEED = 4.0f;
     /** @name DM4310 MIT 参数 */
     /** @{ */
-    float XYaw_MIT_Kp = 5.0f;             ///< MIT 位置增益，范围 [0, 500]0]]
+    float XYaw_MIT_Kp = 25.0f;             ///< MIT 位置增益，范围 [0, 500]0]]
     float XYaw_MIT_Kd = 1.0f;              ///< MIT 速度增益，范围 [0, 5]
     float XYaw_Direction = 1.0f;       ///< 1：编码器正向为逆时针；-1：方向相反
     float XYaw_Mos_Max_Temperature = 90.0f;  ///< MOS 最大允许温度
     float XYaw_Rotor_Max_Temperature = 110.0f;///< 转子最大允许温度
-    /** @} */
-    // DR16 暂停使用：保留原遥控参数供恢复，当前小 yaw 控制不使用这些参数。
-    // static constexpr int32_t Remote_Deadband = 15;
-    // static constexpr float Remote_Max_Value = 660.0f;
-    // static constexpr float Max_Yaw_Speed = 4.0f; ///< 最大云台空间角速度，单位 rad/s
-    // static constexpr float Max_Chassis_Speed = 1500.0f; ///< 最大平移速度，单位 mm/s
-    // static constexpr float Max_Chassis_Omega = 4.0f; ///< 分离模式通道 0 的最大自转角速度，单位 rad/s
-    // static constexpr float Control_Period = 0.001f; ///< 控制周期，单位 s
-    // static constexpr uint32_t Remote_Lost_Timeout = 100U; ///< 失联超时，单位 ms
-    /** @name MIT 协议量程，必须与 DM4310 驱动保持一致 */
-    /** @{ */
+
     static constexpr float XYaw_MIT_Position_Min = -12.5f;
     static constexpr float XYaw_MIT_Position_Max = 12.5f;
     static constexpr float XYaw_MIT_Velocity_Min = -30.0f;
     static constexpr float XYaw_MIT_Velocity_Max = 30.0f;
-    static constexpr float XYaw_MIT_Torque_Min = -10.0f;
-    static constexpr float XYaw_MIT_Torque_Max = 10.0f;
+    static constexpr float XYaw_MIT_Torque_Min = -15.0f;
+    static constexpr float XYaw_MIT_Torque_Max = 15.0f;
 
     static constexpr float LIMIT_EPSILON = 0.001f;
 
