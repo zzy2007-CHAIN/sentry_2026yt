@@ -63,7 +63,10 @@ struct Chassis_Ctrl_buff_s {
 /** 将本工程实际反馈整理成参考工程处理函数所用的字段；这里存储测量值。 */
 struct GimbalFeedback {
     float Xyaw = 0, Xpitch = 0, Dyaw_motor_single_round_angle = 0;
-    struct { float Dyaw = 0, DyawTotalAngle = 0; } gimbal_imu_data; // IMU 单圈 yaw / 多圈累计 yaw，deg
+    struct {
+        float Dyaw = 0,
+        DyawTotalAngle = 0;
+    } gimbal_imu_data; // IMU 单圈 yaw / 多圈累计 yaw，deg
 };
 /** 三条上位机通道独立维护状态；一条通道收到数据不会给其他通道续期。 */
 struct UCSTimeout {

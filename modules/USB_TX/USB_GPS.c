@@ -117,6 +117,8 @@ static uint16_t GetReceiveFrameLength(uint8_t type)
     }
 }
 
+static uint8_t ReverseBits8(uint8_t value);
+
 // 将已校验完整帧映射为默认对齐的业务控制数据
 static void ProcessControlFrame(const uint8_t *frame)
 {
@@ -144,8 +146,14 @@ static void ProcessControlFrame(const uint8_t *frame)
     case USB_GPS_CMD_CHASSIS_CTRL: { // 处理 0x11 底盘移动和姿态控制
         USB_GPS_Recv_11_ChassisCtrl_s command; // 声明与线上布局一致的底盘命令临时结构
         memcpy(&command, frame, sizeof(command)); // 复制完整协议帧，避免直接将缓存强转为结构指针
-        ctrl_data.chassis_cmd.chassis_mode = command.chassis_mode; // 保存跟随、小陀螺或分离模式，不转换其他模块枚举
-        ctrl_data.chassis_cmd.robot_pose = command.sentinel_pose; // 保存移动、攻击或防御姿态
+        const uint8_t raw_data0 = frame[2];
+        // 底盘模式在线上占 bit7~6，先交换该字段内的两位（例如 0x80 -> 0x40）。
+        const uint8_t swapped_data0 = (uint8_t)((raw_data0 & 0x3FU) |
+                                               ((raw_data0 & 0x80U) >> 1) |
+                                               ((raw_data0 & 0x40U) << 1));
+        const uint8_t data0 = ReverseBits8(swapped_data0); // 校验通过后，只对 data0 调整位序
+        ctrl_data.chassis_cmd.chassis_mode = (uint8_t)(data0 & 0x03U); // bit0~1：底盘模式
+        ctrl_data.chassis_cmd.robot_pose = (uint8_t)((data0 >> 2) & 0x03U); // bit2~3：哨兵姿态
         ctrl_data.chassis_cmd.follow_gimbal_angle = command.chassis_Dyaw_angle; // 保存底盘相对于大 yaw 的跟随角度
         ctrl_data.chassis_cmd.vx = command.speed_x; // 保存 X 方向目标速度，m/s
         ctrl_data.chassis_cmd.vy = command.speed_y; // 保存 Y 方向目标速度，m/s
@@ -249,7 +257,7 @@ void USB_GPS_GetStatistics(USB_GPS_Statistics_s *data)
     __set_PRIMASK(primask); // 恢复调用前中断状态，不误开启原本已屏蔽的中断
 }
 
-// 按发送协议反转一个字节内的位顺序：bit0<->bit7、bit1<->bit6 等。
+// 反转一个字节内的位顺序：bit0<->bit7、bit1<->bit6 等。
 static uint8_t ReverseBits8(uint8_t value)
 {
     value = (uint8_t)(((value & 0xF0U) >> 4) | ((value & 0x0FU) << 4));
