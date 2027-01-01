@@ -50,7 +50,7 @@ void RobotInit() {
                 RobotNavigationControlStep();
                 osMutexRelease(robotControlMutexHandle);
             }
-            osDelayUntil(&task_tick, 1);
+            osDelayUntil(&task_tick, 2);
         }
     }
 

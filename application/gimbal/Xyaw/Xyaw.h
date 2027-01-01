@@ -268,7 +268,7 @@ private:
     /** @} */
 
 private:
-    Motor::DM4310Motor* motor = nullptr;  ///< DM4310 电机实例，由 DMMotorManager 持有
+    Motor::DM4310Motor* motor = nullptr;  ///< DM4310 电机实例由 DMMotorManager 持有
     Xyaw_4310::XyawData data{};       ///< 小 yaw 轴实时状态数据
 
     /** @name 状态 */
